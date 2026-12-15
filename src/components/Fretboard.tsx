@@ -1,8 +1,8 @@
-import { memo, useMemo } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import type { Marker } from '../guitar/FretboardModel';
 import type { FretboardTheme, NoteColors, Orientation } from '../store/AppStore';
 import { computeGeometry, DOUBLE_INLAYS, SINGLE_INLAYS } from './fretboardGeometry';
-import { NoteMarker } from './NoteMarker';
+import { NoteMarker, type MarkerFx } from './NoteMarker';
 
 export interface FretboardProps {
   orientation: Orientation;
@@ -26,6 +26,16 @@ export interface FretboardProps {
   style?: React.CSSProperties;
   /** transparent board for OBS overlays */
   transparent?: boolean;
+  /** marker visual options (glow, size by velocity, opacity by strength) */
+  fx?: MarkerFx;
+  /** frets to zoom to (automatic focus); null = the whole view range */
+  focus?: [number, number] | null;
+  /** focus transition duration (ms) */
+  focusMs?: number;
+  /** animate live markers for a detected vibrato */
+  vibrato?: boolean;
+  /** size the drawing by the parent's height instead of its width (vertical focus) */
+  fitHeight?: boolean;
   title?: string;
 }
 
@@ -34,24 +44,161 @@ const THEMES: Record<FretboardTheme, { a: string; b: string; grain: number; inla
   ebony: { a: '#231b17', b: '#120d0b', grain: 0.35, inlay: '#e9e4d8', numbers: '#e5e7eb', gutter: 'transparent' },
   maple: { a: '#e7c48c', b: '#c99a5c', grain: 0.4, inlay: '#2b2118', numbers: '#e5e7eb', gutter: 'transparent' },
   studio: { a: '#3a2620', b: '#2a1914', grain: 0.2, inlay: '#a3a3a3', numbers: '#ffffff', gutter: '#000000' },
+  minimal: { a: '#1c1f26', b: '#15171c', grain: 0, inlay: '#4b5563', numbers: '#9ca3af', gutter: 'transparent' },
 };
 
 const GAUGES = [3.6, 3.0, 2.5, 1.9, 1.45, 1.15];
 
-export const Fretboard = memo(function Fretboard(p: FretboardProps) {
+
+function useBoard(p: Pick<FretboardProps, 'orientation' | 'leftHanded' | 'tuning' | 'viewRange' | 'spacing' | 'length' | 'width' | 'showFretNumbers'>) {
   const strings = p.tuning.length;
-  const geo = useMemo(
+  return useMemo(
     () => computeGeometry({ orientation: p.orientation, leftHanded: p.leftHanded, strings, viewRange: p.viewRange, spacing: p.spacing, length: p.length, width: p.width, showFretNumbers: p.showFretNumbers }),
     [p.orientation, p.leftHanded, strings, p.viewRange, p.spacing, p.length, p.width, p.showFretNumbers],
   );
+}
+
+function markerRadius(geo: ReturnType<typeof computeGeometry>, markerScale: number): number {
+  const cells = geo.wires.slice(1).map((w, i) => w.u - geo.wires[i].u).sort((a, b) => a - b);
+  const medianCell = cells.length ? cells[cells.length >> 1] : 60;
+  return Math.max(7, Math.min(geo.stringGap * 0.4, medianCell * 0.42)) * markerScale;
+}
+
+/**
+ * The fretboard is two stacked SVGs in one grid cell (Phase 5, §25): a static board
+ * layer that is memoised and only changes with the neck settings, and a light
+ * marker layer that changes with every note. A note therefore never re-renders or
+ * re-rasterises the wood, frets and strings (with their SVG filters).
+ */
+export const Fretboard = memo(function Fretboard(p: FretboardProps) {
+  const { markers: _m, onPositionClick: _c, colors: _co, markerScale: _ms, fontScale: _fs, fx: _fx, focus: _f, focusMs: _fm, vibrato: _v, fitHeight: _fh, ...board } = p;
+  const geo = useBoard(p);
+  const f0 = p.focus?.[0], f1 = p.focus?.[1];
+  const box = useMemo(() => focusBox(geo, f0 === undefined || f1 === undefined ? null : [f0, f1], p.viewRange, p.orientation === 'vertical'), [geo, f0, f1, p.viewRange, p.orientation]);
+  const vb = useRef<Box>(box);
+  const boardRef = useRef<SVGSVGElement>(null);
+  const markRef = useRef<SVGSVGElement>(null);
+  const dur = p.focusMs ?? 0;
+  // automatic focus (§23): animate only the viewBox of the two SVGs — no React re-render per frame
+  useEffect(() => {
+    const from = vb.current, to = box;
+    if (from.x === to.x && from.y === to.y && from.w === to.w && from.h === to.h) return;
+    const t0 = performance.now();
+    let raf = 0;
+    const step = (t: number) => {
+      const k = dur > 0 ? Math.min(1, (t - t0) / dur) : 1;
+      const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2; // ease in-out
+      const cur = { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e, w: from.w + (to.w - from.w) * e, h: from.h + (to.h - from.h) * e };
+      vb.current = cur;
+      const str = boxStr(cur);
+      boardRef.current?.setAttribute('viewBox', str);
+      markRef.current?.setAttribute('viewBox', str);
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [box, dur]);
+  return (
+    <div style={p.fitHeight ? { display: 'grid', height: '100%', justifyContent: 'center' } : { display: 'grid' }} className="fb-stack" data-focus={p.focus ? `${p.focus[0]}-${p.focus[1]}` : undefined} data-vibrato={p.vibrato ? '1' : undefined}>
+      <BoardLayer {...board} svgRef={boardRef} vb={vb} />
+      <MarkerLayer {...p} svgRef={markRef} vb={vb} />
+    </div>
+  );
+});
+
+interface Box { x: number; y: number; w: number; h: number }
+const boxStr = (b: Box) => `${b.x} ${b.y} ${b.w} ${b.h}`;
+interface LayerRefs { svgRef?: React.Ref<SVGSVGElement>; vb?: React.RefObject<Box> }
+
+/** The part of the drawing to show for a focused fret range (whole cross-section of the neck). */
+function focusBox(geo: ReturnType<typeof computeGeometry>, focus: [number, number] | null, view: [number, number], vertical: boolean): Box {
+  const full = { x: 0, y: 0, w: geo.viewW, h: geo.viewH };
+  if (!focus) return full;
+  const lo = Math.max(view[0], focus[0]), hi = Math.min(view[1], focus[1]);
+  if (hi <= lo) return full;
+  const uLo = lo <= 0 ? Math.min(geo.boardU0, geo.openU ?? geo.boardU0) - 30 : geo.cellU(lo) - geo.cellSize(lo) / 2 - 6;
+  const uHi = geo.cellU(hi) + geo.cellSize(hi) / 2 + 6;
+  const [xa, ya] = geo.toXY(uLo, geo.boardV0);
+  const [xb, yb] = geo.toXY(uHi, geo.boardV1);
+  if (vertical) {
+    const y = Math.max(0, Math.min(ya, yb) - 10);
+    return { x: 0, y, w: geo.viewW, h: Math.min(geo.viewH - y, Math.abs(yb - ya) + 20) };
+  }
+  const x = Math.max(0, Math.min(xa, xb));
+  return { x, y: 0, w: Math.min(geo.viewW - x, Math.abs(xb - xa)), h: geo.viewH };
+}
+
+const MarkerLayer = memo(function MarkerLayer(p: FretboardProps & LayerRefs) {
+  const geo = useBoard(p);
+  const { toXY } = geo;
+  const [lo, hi] = p.viewRange;
+  const maple = p.theme === 'maple';
+  const r = markerRadius(geo, p.markerScale);
+  const rectUV = (u1: number, v1: number, u2: number, v2: number) => {
+    const [x1, y1] = toXY(u1, v1);
+    const [x2, y2] = toXY(u2, v2);
+    return { x: Math.min(x1, x2), y: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) };
+  };
+  const posXY = (string: number, fret: number) => toXY(geo.cellU(fret), geo.stringV[string]);
+  const visible = (f: number) => f >= lo && f <= hi && (f > 0 || geo.openU !== null);
+  return (
+    <svg
+      ref={p.svgRef}
+      viewBox={p.vb ? boxStr(p.vb.current) : `0 0 ${geo.viewW} ${geo.viewH}`}
+      className={p.className}
+      style={{ ...p.style, gridArea: '1 / 1', pointerEvents: p.onPositionClick ? undefined : 'none', willChange: 'transform' }}
+      aria-hidden="true"
+      data-layer="markers"
+      preserveAspectRatio="xMidYMid meet"
+    >
+      <defs>
+        <filter id="fb-glow" x="-60%" y="-60%" width="220%" height="220%">
+          <feGaussianBlur stdDeviation={r * 0.25} result="b" />
+          <feMerge>
+            <feMergeNode in="b" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+        <filter id="fb-blur" x="-80%" y="-80%" width="260%" height="260%">
+          <feGaussianBlur stdDeviation={r * 0.45} />
+        </filter>
+      </defs>
+      {/* click targets */}
+      {p.onPositionClick &&
+        geo.stringV.map((v, s) => {
+          const cells: number[] = [];
+          for (let f = Math.max(p.capo, lo); f <= hi; f++) if (visible(f)) cells.push(f);
+          return cells.map((f) => (
+            <rect
+              key={`${s}-${f}`}
+              {...rectUV(geo.cellU(f) - geo.cellSize(f) / 2, v - geo.stringGap / 2, geo.cellU(f) + geo.cellSize(f) / 2, v + geo.stringGap / 2)}
+              fill="transparent"
+              className="cursor-pointer hover:fill-white/5"
+              onClick={() => p.onPositionClick!(s, f)}
+              data-testid={`cell-${s}-${f}`}
+            />
+          ));
+        })}
+
+      {/* note markers */}
+      <g style={{ pointerEvents: 'none' }}>
+        {p.markers.filter((m) => visible(m.fret)).map((m) => {
+          const [x, y] = posXY(m.string, m.fret);
+          return <NoteMarker key={`${m.string}:${m.fret}:${m.kind}`} m={m} x={x} y={y} r={r} colors={p.colors} fontScale={p.fontScale ?? 1} maple={maple} fx={p.fx} />;
+        })}
+      </g>
+    </svg>
+  );
+});
+
+/** Neck, frets, strings, inlays and numbers: re-renders only when the neck itself changes. */
+const BoardLayer = memo(function BoardLayer(p: Omit<FretboardProps, 'markers' | 'onPositionClick' | 'colors' | 'markerScale' | 'fontScale' | 'fx' | 'focus' | 'focusMs'> & LayerRefs) {
+  const geo = useBoard(p);
   const th = THEMES[p.theme];
   const vertical = p.orientation === 'vertical';
   const { toXY } = geo;
   const [lo, hi] = p.viewRange;
   const maple = p.theme === 'maple';
-  const cells = geo.wires.slice(1).map((w, i) => w.u - geo.wires[i].u).sort((a, b) => a - b);
-  const medianCell = cells.length ? cells[cells.length >> 1] : 60;
-  const r = Math.max(7, Math.min(geo.stringGap * 0.4, medianCell * 0.42)) * p.markerScale;
   const scaleK = geo.stringGap / 40;
 
   const line = (u1: number, v1: number, u2: number, v2: number) => {
@@ -65,9 +212,6 @@ export const Fretboard = memo(function Fretboard(p: FretboardProps) {
     return { x: Math.min(x1, x2), y: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) };
   };
   const midV = (geo.boardV0 + geo.boardV1) / 2;
-  const posXY = (string: number, fret: number) => toXY(geo.cellU(fret), geo.stringV[string]);
-  const visible = (f: number) => f >= lo && f <= hi && (f > 0 || geo.openU !== null);
-
   const inlays: { u: number; v: number }[] = [];
   for (let f = Math.max(1, lo); f <= hi; f++) {
     if (SINGLE_INLAYS.includes(f)) inlays.push({ u: geo.cellU(f), v: midV });
@@ -80,9 +224,10 @@ export const Fretboard = memo(function Fretboard(p: FretboardProps) {
 
   return (
     <svg
-      viewBox={`0 0 ${geo.viewW} ${geo.viewH}`}
+      ref={p.svgRef}
+      viewBox={p.vb ? boxStr(p.vb.current) : `0 0 ${geo.viewW} ${geo.viewH}`}
       className={p.className}
-      style={p.style}
+      style={{ ...p.style, gridArea: '1 / 1', willChange: 'transform' }}
       role="img"
       aria-label={p.title ?? 'Guitar fretboard'}
       data-orientation={p.orientation}
@@ -120,16 +265,6 @@ export const Fretboard = memo(function Fretboard(p: FretboardProps) {
           <stop offset="0.6" stopColor={th.inlay} />
           <stop offset="1" stopColor={maple ? '#000' : '#9c968a'} />
         </radialGradient>
-        <filter id="fb-glow" x="-60%" y="-60%" width="220%" height="220%">
-          <feGaussianBlur stdDeviation={r * 0.25} result="b" />
-          <feMerge>
-            <feMergeNode in="b" />
-            <feMergeNode in="SourceGraphic" />
-          </feMerge>
-        </filter>
-        <filter id="fb-blur" x="-80%" y="-80%" width="260%" height="260%">
-          <feGaussianBlur stdDeviation={r * 0.45} />
-        </filter>
         <filter id="fb-shadow" x="-20%" y="-20%" width="140%" height="140%">
           <feDropShadow dx="0" dy="1.5" stdDeviation="1.2" floodColor="#000" floodOpacity="0.6" />
         </filter>
@@ -205,30 +340,6 @@ export const Fretboard = memo(function Fretboard(p: FretboardProps) {
           );
         })}
 
-      {/* click targets */}
-      {p.onPositionClick &&
-        geo.stringV.map((v, s) => {
-          const cells: number[] = [];
-          for (let f = Math.max(p.capo, lo); f <= hi; f++) if (visible(f)) cells.push(f);
-          return cells.map((f) => (
-            <rect
-              key={`${s}-${f}`}
-              {...rectUV(geo.cellU(f) - geo.cellSize(f) / 2, v - geo.stringGap / 2, geo.cellU(f) + geo.cellSize(f) / 2, v + geo.stringGap / 2)}
-              fill="transparent"
-              className="cursor-pointer hover:fill-white/5"
-              onClick={() => p.onPositionClick!(s, f)}
-              data-testid={`cell-${s}-${f}`}
-            />
-          ));
-        })}
-
-      {/* note markers */}
-      <g style={{ pointerEvents: 'none' }}>
-        {p.markers.filter((m) => visible(m.fret)).map((m) => {
-          const [x, y] = posXY(m.string, m.fret);
-          return <NoteMarker key={`${m.string}:${m.fret}:${m.kind}`} m={m} x={x} y={y} r={r} colors={p.colors} fontScale={p.fontScale ?? 1} maple={maple} />;
-        })}
-      </g>
     </svg>
   );
 });

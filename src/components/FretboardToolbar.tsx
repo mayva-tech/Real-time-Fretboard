@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { ArrowLeftRight, ExternalLink, Maximize2, Minimize2, Minus, Plus, RectangleHorizontal, RectangleVertical } from 'lucide-react';
 import { setSettings, useSettings, type LabelMode, type PositionMode } from '../store/AppStore';
 import { Segmented, Select } from './ui';
@@ -25,7 +26,7 @@ export function openOverlayWindow() {
   window.open(`${location.pathname}?overlay=1`, 'fretboard-live-overlay', `width=${s[0]},height=${s[1]},menubar=no,toolbar=no`);
 }
 
-export function FretboardToolbar({ onFullscreen, fullscreen, compact }: { onFullscreen: () => void; fullscreen: boolean; compact?: boolean }) {
+export const FretboardToolbar = memo(function FretboardToolbar({ onFullscreen, fullscreen, compact }: { onFullscreen: () => void; fullscreen: boolean; compact?: boolean }) {
   const s = useSettings((x) => x);
   const fretOpts = [12, 15, 21, 22, 24] as const;
   const rangeMax = s.fretCount;
@@ -90,4 +91,4 @@ export function FretboardToolbar({ onFullscreen, fullscreen, compact }: { onFull
       </button>
     </div>
   );
-}
+});

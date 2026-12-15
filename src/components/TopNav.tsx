@@ -1,7 +1,8 @@
-import { Activity, BookOpen, CircleDot, Guitar, History, Music2, Settings as SettingsIcon, Target } from 'lucide-react';
+import { Activity, MonitorPlay, BookOpen, CircleDot, Guitar, History, Music2, Settings as SettingsIcon, Target } from 'lucide-react';
 import { setSettings, useLive, useSettings, type Page } from '../store/AppStore';
 
 const ITEMS: { id: Page; label: string; icon: React.ComponentType<{ size?: number }> }[] = [
+  { id: 'perform', label: 'Performance', icon: MonitorPlay },
   { id: 'live', label: 'Live Fretboard', icon: Activity },
   { id: 'scales', label: 'Scale Explorer', icon: BookOpen },
   { id: 'chords', label: 'Chord Explorer', icon: Music2 },

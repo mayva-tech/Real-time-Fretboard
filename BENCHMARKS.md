@@ -277,6 +277,21 @@ By kind (detector precision / recall):
 
 Neither improves the precision/recall balance. On these signals, the harmonic amplitudes of a plucked string vary too much from harmonic to harmonic for smoothness to separate a doubling from the note's own partials. Both remain as off-by-default options (`doublings`, `verifyOctaves`) for testing on real recordings. Likely next steps are onset timing per string within the strum, inharmonicity, or a neural model, all of which need real recordings.
 
+## Phase 5 — fretboard render performance (§25)
+
+**Method.** `npm run test:e2e`, check "Fretboard rendering measured during a fast 48-note run": Simulation plays 48 notes at 100 ms per note on the Live page. `useRenderTimer` records the render + commit time of the fretboard component (only when `window.__renderTimes` exists, so normal use pays nothing). A requestAnimationFrame loop records frame pacing. The Performance Mode rows use the same run on the Performance page with automatic focus on, an upper-neck phrase and the history strip on. Headless Chrome, software rendering, in this container (2–4 shared cores); two or more runs per row, ranges shown.
+
+| Stage | Render+commit median | p95 | FPS | Frames > 33 ms |
+|---|---|---|---|---|
+| Before (one SVG, nothing memoised) | 2.7–3.1 ms | ~7.7 ms | 51–55 | 28–51 |
+| Static neck layer + marker layer | 2.3–2.8 ms | 4.8–6.5 ms | — | — |
+| + memoised toolbar and legend | 1.7–2.3 ms | 3.5–5.2 ms | 56–58 | 10–21 |
+| Performance Mode, vertical auto focus, before layer promotion | 1.5 ms | 3.6–4.6 ms | 40–43 | 89–95 |
+| Performance Mode, vertical auto focus, layers promoted (`will-change`) | 1.2–1.3 ms | 2.5–3.6 ms | 54–57 | 14–30 |
+| Performance Mode, horizontal auto focus, layers promoted | 1.3–1.4 ms | 3.4–3.5 ms | 50–53 | 23–25 |
+
+React work per note is now about 1–2 ms. The remaining frame misses are paint/raster time in software rendering (glow filters and larger markers on the zoomed board); a GPU-composited browser should do better, but that is **not measured**. Promoting the two SVG layers mattered most on the zoomed board: the neck is no longer repainted when a marker changes.
+
 ## Not measured yet (needs a physical guitar or recordings)
 
 Real-room microphone and DI recordings, distorted guitar, acoustic guitar, bends / vibrato / slides on a real string, string/fret identification accuracy, polyphonic accuracy on real chords, memory use over long sessions, render FPS on low-end hardware. The plan (Phase 11) is a labelled dataset from user-supplied or properly licensed recordings; none is bundled.

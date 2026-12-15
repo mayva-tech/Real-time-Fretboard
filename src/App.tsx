@@ -1,6 +1,7 @@
 import { TopNav } from './components/TopNav';
 import { useSettings } from './store/AppStore';
 import { LivePage } from './pages/LivePage';
+import { PerformancePage } from './pages/PerformancePage';
 import { ScaleExplorer } from './pages/ScaleExplorer';
 import { ChordExplorer } from './pages/ChordExplorer';
 import { CirclePage } from './pages/CirclePage';
@@ -27,6 +28,7 @@ export default function App() {
         </div>
       )}
       <main className="mx-auto max-w-[1800px] p-3 sm:p-4">
+        {page === 'perform' && <PerformancePage />}
         {page === 'live' && <LivePage />}
         {page === 'scales' && <ScaleExplorer />}
         {page === 'chords' && <ChordExplorer />}

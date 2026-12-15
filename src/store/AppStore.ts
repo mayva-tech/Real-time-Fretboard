@@ -19,9 +19,12 @@ import { INITIAL_INPUT_STATE, type InputState } from './InputStateMachine';
 export type Orientation = 'horizontal' | 'vertical';
 export type LabelMode = 'name' | 'degree' | 'interval' | 'stringFret' | 'frequency' | 'none';
 export type PositionMode = 'exact' | 'allOctaves' | 'range' | 'smart' | 'midi';
-export type FretboardTheme = 'rosewood' | 'ebony' | 'maple' | 'studio';
+export type FretboardTheme = 'rosewood' | 'ebony' | 'maple' | 'studio' | 'minimal';
 export type ScalePattern = 'full' | `box${1 | 2 | 3 | 4 | 5}` | `nps${1 | 2 | 3 | 4 | 5 | 6 | 7}` | `caged-${'E' | 'D' | 'C' | 'A' | 'G'}`;
-export type Page = 'live' | 'scales' | 'chords' | 'circle' | 'practice' | 'history' | 'settings';
+export type Page = 'perform' | 'live' | 'scales' | 'chords' | 'circle' | 'practice' | 'history' | 'settings';
+
+/** Performance-mode view presets (Phase 5, §22) */
+export type ViewMode = 'full' | 'auto-focus' | 'manual-range' | 'chord-shape' | 'scale-practice' | 'improvisation' | 'note-trails';
 
 export interface NoteColors {
   live: string;
@@ -50,6 +53,26 @@ export interface Settings {
   theme: FretboardTheme;
   colors: NoteColors;
   showFretNumbers: boolean;
+  // note indicators (Phase 5)
+  /** how long released notes stay visible (s) */
+  fadeSec: number;
+  noteGlow: boolean;
+  /** marker size follows (real or estimated) velocity */
+  velocitySize: boolean;
+  /** marker opacity follows detection strength */
+  strengthOpacity: boolean;
+  // automatic focus (Phase 5, §23)
+  autoFocus: boolean;
+  /** frets visible while focusing */
+  focusFrets: number;
+  /** focus transition duration (ms) */
+  focusMs: number;
+  /** notes in a new area before the focus moves (1 = very sensitive) */
+  focusNotes: number;
+  viewMode: ViewMode;
+  /** performance mode: optional note history strip and tuner */
+  perfHistory: boolean;
+  perfTuner: boolean;
   // detection display
   positionMode: PositionMode;
   playRange: [number, number];
@@ -123,6 +146,13 @@ export const DEFAULT_COLORS: NoteColors = {
   recent: '#a86bff',
 };
 
+/** Colour presets (Phase 5, §24). Okabe–Ito is distinguishable with the common colour-vision deficiencies. */
+export const COLOR_PRESETS: Record<'default' | 'colorblind' | 'high-contrast', NoteColors> = {
+  default: DEFAULT_COLORS,
+  colorblind: { live: '#009e73', root: '#d55e00', chord: '#0072b2', scale: '#f4f4f5', target: '#f0e442', outside: '#e69f00', recent: '#cc79a7' },
+  'high-contrast': { live: '#00ff66', root: '#ff1744', chord: '#2979ff', scale: '#ffffff', target: '#ffea00', outside: '#ff9100', recent: '#d500f9' },
+};
+
 export const DEFAULT_SETTINGS: Settings = {
   tuningId: 'standard',
   tuning: STANDARD.strings,
@@ -138,6 +168,17 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'rosewood',
   colors: DEFAULT_COLORS,
   showFretNumbers: true,
+  fadeSec: 3,
+  noteGlow: true,
+  velocitySize: true,
+  strengthOpacity: true,
+  autoFocus: false,
+  focusFrets: 7,
+  focusMs: 450,
+  focusNotes: 3,
+  viewMode: 'full',
+  perfHistory: false,
+  perfTuner: true,
   positionMode: 'smart',
   playRange: [5, 9],
   playingStyle: 'balanced',

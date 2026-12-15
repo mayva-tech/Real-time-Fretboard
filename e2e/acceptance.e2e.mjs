@@ -180,6 +180,28 @@ try {
   check('Measured detection latency (test tone → UI) below 100 ms', lat.every((x) => x !== null && x < 100), lat.map((x) => `${x?.toFixed(0)} ms`).join(', '));
   await page.click('[data-testid=stop-sim]');
 
+  // Rendering performance (Phase 5): a fast run of 48 notes in simulation; fretboard render+commit time and frame pacing
+  await page.click('[data-testid=start-sim]');
+  await page.waitForTimeout(400);
+  const perf = await page.evaluate(async () => {
+    window.__renderTimes = {};
+    const frames = [];
+    let last = performance.now(), run = true;
+    const tick = (t) => { frames.push(t - last); last = t; if (run) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+    const seq = [];
+    for (let i = 0; i < 48; i++) seq.push([45, 48, 50, 52, 55, 57, 60, 62, 64, 67, 69, 72][i % 12]);
+    window.fretboardLive.controller.tone?.sequence(seq, 600); // 100 ms per note
+    await new Promise((r) => setTimeout(r, 48 * 100 + 800));
+    run = false;
+    const q = (xs, p) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : NaN; };
+    const rt = window.__renderTimes.fretboard ?? [];
+    return { renders: rt.length, med: q(rt, 0.5), p95: q(rt, 0.95), max: Math.max(...rt), frames: frames.length, fps: (frames.length * 1000) / frames.reduce((a, b) => a + b, 0), long: frames.filter((f) => f > 33).length };
+  });
+  await page.click('[data-testid=stop-sim]');
+  check('Fretboard rendering measured during a fast 48-note run', perf.renders > 0 && perf.fps > 30,
+    `${perf.renders} renders, render+commit median ${perf.med?.toFixed(2)} / p95 ${perf.p95?.toFixed(2)} / max ${perf.max?.toFixed(1)} ms; ${perf.fps.toFixed(0)} fps, ${perf.long} frames > 33 ms`);
+
   // Practice session is analysed and stored locally (IndexedDB)
   await page.click('[data-testid=nav-practice]');
   await page.click('[data-testid=start-sim]');
@@ -196,6 +218,38 @@ try {
   check('Practice statistics recorded and saved to IndexedDB history', /Notes detected\s*5/i.test(statsText ?? '') && /Sessions\s*1/.test(histText ?? ''), (statsText ?? '').replace(/\s+/g, ' ').slice(0, 120));
   await page.click('[data-testid=nav-live]');
   await page.click('[data-testid=stop-sim]');
+
+  // Performance Mode (Phase 5): big note, drawer, automatic focus that follows the playing region
+  await page.evaluate(() => window.fretboardLive.settingsStore.set({ positionMode: 'smart', regionLock: null, autoFocus: false, viewMode: 'full' }));
+  await page.click('[data-testid=nav-perform]');
+  await page.waitForSelector('[data-testid=performance-page]');
+  await page.click('[data-testid=perform-sim]');
+  await page.waitForTimeout(400);
+  await page.click('[data-testid=perform-settings]');
+  await page.selectOption('[data-testid=perform-view-mode]', 'auto-focus');
+  const pfocus = await page.evaluate(async () => {
+    const stack = () => document.querySelector('[data-testid=perform-fretboard] .fb-stack');
+    const before = stack()?.getAttribute('data-focus') ?? null;
+    // a phrase around the 5th–8th fret (A minor pentatonic box 1, upper strings)
+    window.fretboardLive.controller.tone?.sequence([69, 72, 74, 76, 74, 72, 69, 67, 69, 72], 300);
+    let note = '';
+    const t0 = performance.now();
+    while (performance.now() - t0 < 2600) {
+      await new Promise((r) => setTimeout(r, 50));
+      note ||= document.querySelector('[data-testid=perform-note]')?.textContent?.trim().replace('—', '') ?? '';
+    }
+    const vb = document.querySelector('[data-testid=perform-fretboard] .fb-stack svg')?.getAttribute('viewBox');
+    return { before, after: stack()?.getAttribute('data-focus') ?? null, note, vb, settings: window.fretboardLive.settingsStore.get().autoFocus };
+  });
+  check('Performance Mode shows the current note and auto focus zooms to the playing region', !!pfocus.note && pfocus.settings && pfocus.before === null && !!pfocus.after && !pfocus.after.startsWith('0-'),
+    `note ${pfocus.note}, focus ${pfocus.before} → ${pfocus.after}, viewBox ${pfocus.vb}`);
+  await page.screenshot({ path: join(tmp, 'perform.png'), fullPage: false });
+  await page.selectOption('[data-testid=perform-view-mode]', 'full');
+  await page.waitForTimeout(100);
+  const pfull = await page.$eval('[data-testid=perform-fretboard] .fb-stack', (e) => e.getAttribute('data-focus'));
+  check('Performance Mode view presets switch back to the full neck', pfull === null, `focus ${pfull}`);
+  await page.click('[data-testid=perform-stop]');
+  await page.click('[data-testid=nav-live]');
 
   // Mobile layout
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

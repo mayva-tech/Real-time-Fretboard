@@ -88,6 +88,7 @@ class Controller {
     this.unsubscribeSettings = settingsStore.subscribe(() => this.onSettings());
     const s0 = settingsStore.get();
     this.positions.configure(s0.positionEngine, s0.positionHypotheses);
+    this.positions.region.confirmNotes = Math.max(1, Math.round(s0.focusNotes));
     liveStore.set({ learnedCorrections: this.positions.prefs.size, timbreSamples: this.timbre.samples.length });
     if (typeof window !== 'undefined') {
       this.cleanupTimer = setInterval(() => this.cleanupReleased(), 500);
@@ -335,6 +336,7 @@ class Controller {
     this.prevSettings = s;
     if (s.positionEngine !== p.positionEngine || s.positionHypotheses !== p.positionHypotheses) this.positions.configure(s.positionEngine, s.positionHypotheses);
     if (s.regionLock !== p.regionLock) this.updateRegion(s, false);
+    if (s.focusNotes !== p.focusNotes) this.positions.region.confirmNotes = Math.max(1, Math.round(s.focusNotes));
     const st = liveStore.get().input;
     const active = st.phase === 'running' || st.phase === 'initializing' || st.phase === 'error';
 
@@ -893,8 +895,9 @@ class Controller {
   private cleanupReleased(): void {
     const now = performance.now();
     const l = liveStore.get();
-    if (l.released.length && l.released.some((r) => now - r.end > 3000)) {
-      liveStore.set({ released: l.released.filter((r) => now - r.end <= 3000) });
+    const keepMs = Math.max(500, settingsStore.get().fadeSec * 1000);
+    if (l.released.length && l.released.some((r) => now - r.end > keepMs)) {
+      liveStore.set({ released: l.released.filter((r) => now - r.end <= keepMs) });
       this.broadcast();
     }
   }

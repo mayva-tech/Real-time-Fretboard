@@ -21,6 +21,16 @@ export interface Marker {
   estimated?: boolean;
   /** live note sits on a scale root (drawn with a red ring) */
   isRoot?: boolean;
+  /** 0..1 note velocity (real for MIDI, estimated for audio) */
+  velocity?: number;
+  /** 0..1 detection strength (heuristic) */
+  strength?: number;
+  /** shown before the polyphonic detector confirmed it (Auto mode) */
+  provisional?: boolean;
+  /** position confirmed by per-string MIDI */
+  confirmed?: boolean;
+  /** current bend in cents */
+  bend?: number;
 }
 
 const PRIORITY: Record<MarkerKind, number> = {
@@ -29,7 +39,7 @@ const PRIORITY: Record<MarkerKind, number> = {
 
 export type ModelSettings = Pick<Settings,
   'tuning' | 'capo' | 'fretCount' | 'positionMode' | 'playRange' | 'showScale' | 'keyPc' | 'scaleId' | 'customScale' |
-  'scalePattern' | 'chordRootPc' | 'chordTypeId' | 'showChord' | 'labelMode' | 'a4' | 'viewRange' | 'showAlternatives' | 'showRecent'>;
+  'scalePattern' | 'chordRootPc' | 'chordTypeId' | 'showChord' | 'labelMode' | 'a4' | 'viewRange' | 'showAlternatives' | 'showRecent'> & { fadeSec?: number };
 
 export interface ModelInput {
   s: ModelSettings;
@@ -159,7 +169,7 @@ export function computeMarkers(input: ModelInput): Marker[] {
     const now = input.now ?? 0;
     for (const r of input.released) {
       const age = (now - r.end) / 1000;
-      const intensity = Math.max(0, 1 - age / 3);
+      const intensity = Math.max(0, 1 - age / (s.fadeSec ?? 3));
       if (intensity <= 0) continue;
       for (const p of livePositions(r, s, input.modeOverride)) {
         if (p.alt) continue;
@@ -180,6 +190,9 @@ export function computeMarkers(input: ModelInput): Marker[] {
         intensity: p.alt ? Math.max(0.25, p.probability) : 1,
         primary: p.primary, estimated: p.estimated,
         isRoot: mod12(n.midi) === ctx.rootPc && s.showScale,
+        velocity: n.velocity, strength: n.confidence,
+        provisional: n.detection?.kind === 'fused' && n.detection.provisional === true,
+        confirmed: !p.estimated, bend: n.cents,
       });
     }
   }

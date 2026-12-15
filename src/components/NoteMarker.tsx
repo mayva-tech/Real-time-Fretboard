@@ -2,7 +2,16 @@ import { memo } from 'react';
 import type { Marker } from '../guitar/FretboardModel';
 import type { NoteColors } from '../store/AppStore';
 
+export interface MarkerFx {
+  glow: boolean;
+  velocitySize: boolean;
+  strengthOpacity: boolean;
+}
+
+export const DEFAULT_FX: MarkerFx = { glow: true, velocitySize: true, strengthOpacity: true };
+
 interface Props {
+  fx?: MarkerFx;
   m: Marker;
   x: number;
   y: number;
@@ -28,7 +37,10 @@ function textOn(hex: string): string {
   return 0.299 * r + 0.587 * g + 0.114 * b > 165 ? '#111' : '#fff';
 }
 
-export const NoteMarker = memo(function NoteMarker({ m, x, y, r, colors, fontScale, maple }: Props) {
+export const NoteMarker = memo(function NoteMarker({ m, x, y, r: r0, colors, fontScale, maple, fx = DEFAULT_FX }: Props) {
+  const live = m.kind === 'live' || m.kind === 'liveOutside';
+  // velocity-sensitive size (live notes only; 0.5 velocity = normal size)
+  const r = live && fx.velocitySize && m.velocity !== undefined ? r0 * (0.85 + 0.3 * Math.max(0, Math.min(1, m.velocity))) : r0;
   const label = m.label;
   const fs = Math.min(r * 0.95, (r * 2.1) / Math.max(1.6, label.length)) * fontScale;
   const text = (fill: string) =>
@@ -81,14 +93,23 @@ export const NoteMarker = memo(function NoteMarker({ m, x, y, r, colors, fontSca
     case 'live':
     case 'liveOutside': {
       const fill = m.kind === 'live' ? colors.live : colors.outside;
+      // detection strength → opacity (never below 55 % so a weak note stays readable)
+      const opacity = fx.strengthOpacity && m.strength !== undefined ? 0.55 + 0.45 * Math.max(0, Math.min(1, m.strength)) : 1;
+      // a bend pushes the string across the neck: show it as an offset of up to half a string gap per semitone
+      const bend = m.bend && Math.abs(m.bend) > 20 ? Math.max(-1, Math.min(1, m.bend / 200)) * r : 0;
+      const state = m.confirmed ? 'confirmed' : m.provisional ? 'provisional' : 'estimated';
       return (
-        <g className="fb-live" data-testid="live-marker" data-string={m.string} data-fret={m.fret} data-midi={m.midi}>
-          <circle cx={x} cy={y} r={r * 1.7} fill={fill} opacity={0.22} filter="url(#fb-blur)" />
+        <g className="fb-live" data-testid="live-marker" data-string={m.string} data-fret={m.fret} data-midi={m.midi} data-state={state}
+          opacity={opacity} transform={bend ? `translate(0 ${-bend})` : undefined}>
+          {fx.glow && <circle cx={x} cy={y} r={r * 1.7} fill={fill} opacity={0.22} filter="url(#fb-blur)" />}
           <circle className="fb-pulse" cx={x} cy={y} r={r * 1.15} fill="none" stroke={fill} strokeWidth={r * 0.12} />
           {m.isRoot && <circle cx={x} cy={y} r={r * 1.18} fill="none" stroke={colors.root} strokeWidth={r * 0.2} />}
-          <circle cx={x} cy={y} r={r} fill={fill} filter="url(#fb-glow)" />
-          <circle cx={x - r * 0.3} cy={y - r * 0.35} r={r * 0.35} fill="rgba(255,255,255,0.35)" />
-          {text(textOn(fill))}
+          {state === 'provisional'
+            ? <circle cx={x} cy={y} r={r * 0.9} fill="rgba(0,0,0,0.45)" stroke={fill} strokeWidth={r * 0.22} strokeDasharray={`${r * 0.5} ${r * 0.25}`} />
+            : <circle cx={x} cy={y} r={r} fill={fill} filter={fx.glow ? 'url(#fb-glow)' : undefined} />}
+          {state === 'confirmed' && <circle cx={x} cy={y} r={r * 1.02} fill="none" stroke="#fff" strokeWidth={r * 0.12} />}
+          {state !== 'provisional' && <circle cx={x - r * 0.3} cy={y - r * 0.35} r={r * 0.35} fill="rgba(255,255,255,0.35)" />}
+          {text(state === 'provisional' ? fill : textOn(fill))}
         </g>
       );
     }

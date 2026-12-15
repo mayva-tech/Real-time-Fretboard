@@ -1,10 +1,14 @@
-import { useRef, useState, useEffect } from 'react';
+import { memo, useCallback, useMemo, useRef, useState, useEffect } from 'react';
 import { Fretboard } from './Fretboard';
 import { useFretboardMarkers, type FretboardOverrides } from '../hooks/useFretboard';
-import { useSettings } from '../store/AppStore';
+import { useLive, useSettings } from '../store/AppStore';
 import { FretboardToolbar } from './FretboardToolbar';
+import { renderClock, useRenderTimer } from '../hooks/useRenderTimer';
+import { useAutoFocus } from '../hooks/useAutoFocus';
 
 interface Props extends FretboardOverrides {
+  /** hide the legend (performance mode) */
+  legend?: boolean;
   onPositionClick?: (string: number, fret: number) => void;
   toolbar?: boolean;
   compactToolbar?: boolean;
@@ -12,9 +16,13 @@ interface Props extends FretboardOverrides {
 }
 
 /** The main interactive fretboard, wired to settings and live detection. */
-export function FretboardView({ onPositionClick, toolbar = true, compactToolbar, testId = 'fretboard', ...o }: Props) {
+export function FretboardView({ onPositionClick, toolbar = true, compactToolbar, testId = 'fretboard', legend = true, ...o }: Props) {
+  const t0 = renderClock();
   const s = useSettings((x) => x);
   const markers = useFretboardMarkers(o);
+  const focus = useAutoFocus();
+  const vibrato = useLive((l) => !!l.technique?.vibrato.detected);
+  const fx = useMemo(() => ({ glow: s.noteGlow, velocitySize: s.velocitySize, strengthOpacity: s.strengthOpacity }), [s.noteGlow, s.velocitySize, s.strengthOpacity]);
   const wrap = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   useEffect(() => {
@@ -22,18 +30,23 @@ export function FretboardView({ onPositionClick, toolbar = true, compactToolbar,
     document.addEventListener('fullscreenchange', h);
     return () => document.removeEventListener('fullscreenchange', h);
   }, []);
+  useRenderTimer(testId, t0);
   const vertical = s.orientation === 'vertical';
-  const toggleFull = () => {
+  // vertical + automatic focus: keep the board height fixed so a focused range is drawn larger (a real zoom)
+  const fitHeight = vertical && s.autoFocus;
+  const toggleFull = useCallback(() => {
     if (!document.fullscreenElement) void wrap.current?.requestFullscreen?.();
     else void document.exitFullscreen();
-  };
+  }, []);
 
   return (
     <div ref={wrap} className={`panel relative flex flex-col ${full ? 'h-screen w-screen rounded-none p-4' : 'p-3'}`} data-testid={testId}>
       {toolbar && <FretboardToolbar onFullscreen={toggleFull} fullscreen={full} compact={compactToolbar} />}
       <div className={`scrollbar-thin overflow-auto ${vertical ? 'flex justify-center' : ''} ${full ? 'flex-1' : ''}`} style={vertical && !full ? { maxHeight: '86vh' } : undefined}>
         <div
-          style={vertical
+          style={fitHeight
+            ? { height: full ? '88vh' : `${Math.round(72 * Math.min(1.2, s.zoom))}vh`, maxWidth: '100%' }
+            : vertical
             ? { width: `${Math.round(340 * s.zoom)}px`, maxWidth: '100%' }
             : { width: `${Math.round(100 * s.zoom)}%`, minWidth: s.zoom > 1 ? undefined : 0 }}
           className="mx-auto"
@@ -51,18 +64,23 @@ export function FretboardView({ onPositionClick, toolbar = true, compactToolbar,
             markerScale={s.markerScale}
             showFretNumbers={s.showFretNumbers}
             region={s.positionMode === 'range' ? s.playRange : null}
+            fx={fx}
+            focus={focus}
+            focusMs={s.focusMs}
+            vibrato={vibrato}
+            fitHeight={fitHeight}
             onPositionClick={onPositionClick}
-            className="block h-auto w-full select-none"
-            style={vertical && full ? { maxHeight: '92vh', width: '100%' } : undefined}
+            className={fitHeight ? 'block h-full w-auto max-w-full select-none' : 'block h-auto w-full select-none'}
+            style={vertical && full && !fitHeight ? { maxHeight: '92vh', width: '100%' } : !vertical && s.autoFocus ? { maxHeight: full ? '82vh' : '62vh' } : undefined}
           />
         </div>
       </div>
-      <Legend />
+      {legend && <Legend />}
     </div>
   );
 }
 
-function Legend() {
+const Legend = memo(function Legend() {
   const c = useSettings((s) => s.colors);
   const mode = useSettings((s) => s.positionMode);
   const items: [string, string, string][] = [
@@ -90,4 +108,4 @@ function Legend() {
       )}
     </div>
   );
-}
+});

@@ -120,8 +120,32 @@ All numbers are in BENCHMARKS.md.
 
    Chord names are right for 22/24 named voicings from the detected sets.
 
-## Phases 5–12 ⏳
-Performance Mode UI, display modes and themes, auto-scroll/zoom, render performance, theory assistant, backing tracks, learning mode, offline file analysis, tab editing/export, overlay heartbeat + optional WebSocket bridge, webcam, computer-vision experiments, analytics, CI (started: `.github/workflows/ci.yml`), PWA, docs.
+## Phase 5 — Performance Mode, display modes, focus and render performance ✅
+
+Measurements are in BENCHMARKS.md (Phase 5 section).
+
+1. ✅ **Performance Mode (§21).** New first nav entry, `pages/PerformancePage.tsx`. It has:
+   - a large fretboard and a large current note with octave, plus an optional tuner under it
+   - a small input meter, key/scale, chord name and the estimated playing region (with lock)
+   - Start / Simulation / Stop, full screen, the minimal OBS overlay button
+   - a settings drawer and an optional note-history strip
+
+   The Live page is unchanged and stays the advanced dashboard.
+2. ✅ **View modes and themes (§22).** `store/ViewModes.ts` maps 7 presets to plain settings patches: full neck, automatic focus, manual fret range, chord shape, scale practice, improvisation and note trails. Orientation (horizontal/vertical) and the minimal YouTube overlay are separate choices. New **Minimalist** theme next to rosewood, maple, ebony and studio.
+3. ✅ **Automatic focus and zoom (§23).** `useAutoFocus` turns the smoothed `RegionTracker` estimate into a window of N frets. The fretboard animates its SVG viewBox with requestAnimationFrame (no React render per frame). Settings: visible frets, transition time, sensitivity (notes in a new area before the view moves), manual region lock. Vertical focus keeps the board height fixed so the range is really drawn larger.
+4. ✅ **Note indicators (§24).**
+   - Existing colour layers kept (live green, root red, chord blue, scale outline, target yellow, outside orange, previous purple, dimmed dashed alternatives).
+   - Colour presets: default, colour-blind safe (Okabe–Ito) and high contrast.
+   - Optional glow; adjustable fade time for previous notes (note trails).
+   - Size follows velocity (MIDI velocity, or the estimated pluck strength from audio); opacity follows detection strength.
+   - Bends offset the marker across the string; a detected vibrato wobbles the live markers (off with reduced motion).
+   - Three states: provisional (dashed hollow ring, Auto mode before confirmation), estimated (normal), confirmed (white ring, only exact per-string MIDI or a clicked position).
+5. ✅ **Render performance (§25).** The neck is a memoised static SVG layer; markers are a separate light SVG layer on top; both layers are promoted to their own compositing layer. Toolbar and legend are memoised. Render time and frame pacing are measured in e2e.
+
+**Limitations.** Frame rates are from headless Chrome with software rendering in a container, not from real devices; low-end phones are not measured. Focus follows the *estimated* region, so wrong position estimates move the view to the wrong place (the lock overrides it). Velocity from audio is an estimate of pluck strength, not true velocity.
+
+## Phases 6–12 ⏳
+Theory assistant, backing tracks, learning mode, offline file analysis, tab editing/export, overlay heartbeat + optional WebSocket bridge, webcam, computer-vision experiments, analytics, CI (started: `.github/workflows/ci.yml`), PWA, docs.
 
 ## Known limitations after Phase 3
 - Position estimates are pitch + continuity heuristics fitted on synthetic fingerings; real-guitar string/fret accuracy is not measured yet.

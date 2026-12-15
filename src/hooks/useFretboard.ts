@@ -8,7 +8,7 @@ export function pickModelSettings(s: Settings): ModelSettings {
     tuning: s.tuning, capo: s.capo, fretCount: s.fretCount, positionMode: s.positionMode, playRange: s.playRange, showScale: s.showScale,
     keyPc: s.keyPc, scaleId: s.scaleId, customScale: s.customScale, scalePattern: s.scalePattern, chordRootPc: s.chordRootPc,
     chordTypeId: s.chordTypeId, showChord: s.showChord, labelMode: s.labelMode, a4: s.a4, viewRange: s.viewRange,
-    showAlternatives: s.showAlternatives, showRecent: s.showRecent,
+    showAlternatives: s.showAlternatives, showRecent: s.showRecent, fadeSec: s.fadeSec,
   };
 }
 

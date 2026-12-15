@@ -25,8 +25,8 @@ npm run preview      # http://localhost:4173
 ## Tests
 
 ```bash
-npm test             # 229 unit/integration tests (Vitest, generated audio signals)
-npm run test:e2e     # 21 real-browser checks: Chrome + Playwright, guitar WAV as a fake microphone
+npm test             # 238 unit/integration tests (Vitest, generated audio signals)
+npm run test:e2e     # 24 real-browser checks: Chrome + Playwright, guitar WAV as a fake microphone
 npm run bench        # synthetic benchmarks: pipeline, fast-solo (7 200 notes), chords, chord intelligence, positions → bench-results/
 npm run lint && npm run typecheck   # what CI runs (.github/workflows/ci.yml) besides the above
 ```
@@ -61,7 +61,8 @@ npm run lint && npm run typecheck   # what CI runs (.github/workflows/ci.yml) be
 ## Features
 
 * **Audio engine** — `getUserMedia` with echo-cancellation/AGC/noise-suppression off → gain → high-/low-pass filters → AudioWorklet → dedicated MessagePort → Web Worker (MPM via Pitchy, or YIN). RMS meter, clipping detection, noise gate with hysteresis, octave-error correction, adaptive smoothing, onset/release detection, input calibration, device selection, device-loss handling. The input is never routed to the speakers.
-* **Fretboard** — SVG rosewood/ebony/maple/"studio" neck, metallic wound/plain strings, fret wires, inlays (double at 12/24), 12/15/21/22/24 frets, visible-range selection, realistic or equal spacing, left/right-handed, zoom, full screen, marker size, customisable colours, six label modes.
+* **Performance Mode** — the simple view: a big fretboard, a big current note (with optional tuner), input meter, key, chord and playing region, Start/Stop and full screen. A drawer holds 7 view modes (full neck, automatic focus, manual fret range, chord shape, scale practice, improvisation, note trails), theme, labels, colour presets (default, colour-blind safe, high contrast), fade time, glow and focus settings. Automatic focus zooms to the estimated playing region with a smooth transition. The Live page remains the full dashboard.
+* **Fretboard** — SVG rosewood/ebony/maple/"studio"/minimalist neck, metallic wound/plain strings, fret wires, inlays (double at 12/24), 12/15/21/22/24 frets, visible-range selection, realistic or equal spacing, left/right-handed, zoom, full screen, marker size, customisable colours, six label modes.
 * **Position modes** — A Exact pitch · B All octaves · C Fret range · D Smart (weighted estimate with confidence + faint alternatives, never shown as confirmed) · E MIDI per-string.
 * **Chord shapes** — in Polyphonic / Auto mode, simultaneous notes are placed as one *playable* shape (one note per string, ≤ 4 fingers with barres, span ≤ 5 frets) with alternatives; impossible sets are flagged instead of drawn. The chord readout adds bass note, shape, scales, arpeggios and typical resolutions.
 * **Smart position tracking** — keeps several fingering paths (beam search) so later notes can fix the tablature of earlier ones; shows an *estimated* playing region you can lock; tab corrections re-anchor the estimate and are learned on this device (Settings → Position estimation → Forget). Optional string-timbre calibration (**experimental**, off by default). The V1 greedy estimator remains as a fallback.

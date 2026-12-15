@@ -170,7 +170,7 @@ export function SettingsPage() {
 
       <Panel title="Fretboard appearance">
         <div className="grid gap-3">
-          <Field label="Wood"><Segmented size="sm" value={s.theme} onChange={(v) => setSettings({ theme: v })} options={[{ value: 'rosewood', label: 'Rosewood' }, { value: 'ebony', label: 'Ebony' }, { value: 'maple', label: 'Maple' }, { value: 'studio', label: 'Studio (video)' }]} /></Field>
+          <Field label="Wood"><Segmented size="sm" value={s.theme} onChange={(v) => setSettings({ theme: v })} options={[{ value: 'rosewood', label: 'Rosewood' }, { value: 'ebony', label: 'Ebony' }, { value: 'maple', label: 'Maple' }, { value: 'studio', label: 'Studio (video)' }, { value: 'minimal', label: 'Minimalist' }]} /></Field>
           <Field label="Fret spacing"><Segmented size="sm" value={s.spacing} onChange={(v) => setSettings({ spacing: v })} options={[{ value: 'realistic', label: 'Realistic' }, { value: 'equal', label: 'Equal (readable)' }]} /></Field>
           <Field label="Marker size" hint={`${Math.round(s.markerScale * 100)}%`}><Slider ariaLabel="Marker size" value={s.markerScale} min={0.6} max={1.4} step={0.05} onChange={(v) => setSettings({ markerScale: v })} /></Field>
           <Field label="Smart-position playing style">
