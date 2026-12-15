@@ -4,7 +4,7 @@ You are continuing work on **Fretboard Live**, an existing, working React + Type
 
 ## First, get oriented (do this before changing anything)
 1. Read `README.md` and every file in `.cursor/rules/`. They are binding, especially `20-honesty-and-modes.mdc`.
-2. Run `npm install`, then `npm test` (expect 285 passing on feature/fretboard-live-v2) and `npm run build` (expect no TypeScript errors). Report the results to me before editing.
+2. Run `npm install`, then `npm test` (expect 291 passing on feature/fretboard-live-v2) and `npm run build` (expect no TypeScript errors). Report the results to me before editing.
 3. Skim `src/store/LiveController.ts`, `src/audio/AudioProcessor.ts`, `src/audio/NoteTracker.ts`, `src/guitar/FretboardModel.ts` and `src/components/Fretboard.tsx`. These are the core.
 
 ## How to work

@@ -273,7 +273,32 @@ Measurements are in BENCHMARKS.md (Phase 5 section).
 - Bend and vibrato counts are heuristic.
 - "Fastest burst" counts detected notes, so missed or extra detections affect it.
 
-## Phases 11–12 ⏳
+## Phase 11 — Quality, CI and compatibility ✅
+
+1. ✅ **Benchmark dataset (§39).** The format is documented in `dataset/README.md`. Each recording must carry its own licence and source. Pieces:
+   - `src/benchmarks/dataset.ts`: manifest validation, a WAV reader (PCM 8/16/24/32-bit and float), evaluation through `OfflineAnalyzer`, and a generated sample.
+   - Runner: `DATASET=… npm run bench -- dataset`. It reports F1, octave errors, onset latency, string accuracy and speed.
+
+   No recordings are bundled. User-supplied recordings stay out of git.
+2. ✅ **Performance targets (§40).** The targets table is in BENCHMARKS.md. `src/tests/phase11-perf.test.ts` asserts per-hop analysis and per-note position budgets in CI. e2e covers render fps.
+3. ✅ **CI (§41).** `.github/workflows/ci.yml` runs, in order:
+   - lint, typecheck, unit/integration tests
+   - `npm run build`, which now fetches the vision assets
+   - the browser suite (fake mic, fake camera, bridge, fallbacks, layouts, long run)
+   - benchmarks as non-blocking reports, uploaded as an artifact
+4. ✅ **Compatibility fallbacks.**
+   - Without AudioWorklet, capture falls back to a ScriptProcessorNode. It runs on the main thread, adds about 21 ms of buffering and uses the first channel only. Diagnostics show which capture path is running, and e2e covers it with the worklet deleted.
+   - The Settings compatibility list now also covers WebAssembly, the video-frame callback and service workers, with the fallback for each missing feature.
+5. ✅ **Responsive layouts.** e2e checks 9 pages × 5 sizes (390 to 1920 px wide). This found and fixed a 95 px overflow on the Live page at phone width.
+6. ✅ **Memory and extended operation.** A 40 s e2e run of continuous notes. It forces GC through CDP and compares the heap, DOM nodes and listeners, and checks that live-state arrays stay bounded.
+
+**Limitations.**
+- Performance numbers come from one cloud machine and headless Chrome; there are no phone or low-end device measurements.
+- The long-run test is 40 s, not hours.
+- Without BroadcastChannel (very old browsers) the overlay needs the WebSocket bridge; there is no localStorage fallback.
+- The ScriptProcessor fallback cannot pick an input channel.
+
+## Phase 12 ⏳
  backing tracks, learning mode, offline file analysis, tab editing/export, overlay heartbeat + optional WebSocket bridge, webcam, computer-vision experiments, analytics, CI (started: `.github/workflows/ci.yml`), PWA, docs.
 
 ## Known limitations after Phase 3

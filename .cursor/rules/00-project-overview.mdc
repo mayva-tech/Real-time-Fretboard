@@ -27,10 +27,10 @@ Real-time guitar fretboard visualiser. The browser listens to a guitar (mic / US
 
 ## Commands
 - `npm run dev` → http://localhost:5173 (mic needs localhost or HTTPS)
-- `npm test` → Vitest (285 tests on feature/fretboard-live-v2 after Phase 10, all passing)
+- `npm test` → Vitest (291 tests on feature/fretboard-live-v2 after Phase 11, all passing)
 - `npm run build` → `tsc -b` (app + tests) then `vite build`. Must stay error-free.
 - `npm run bench` → synthetic pipeline benchmark; record results in BENCHMARKS.md. Track phases in DEVELOPMENT_PLAN.md.
-- `npm run test:e2e` → 40 real-browser checks (needs python3 + Chrome; `CHROME_PATH` env to override).
+- `npm run test:e2e` → 43 real-browser checks (needs python3 + Chrome; `CHROME_PATH` env to override).
 
 ## Debug
 - `?debug` exposes `window.fretboardLive = { controller, liveStore, settingsStore }`.

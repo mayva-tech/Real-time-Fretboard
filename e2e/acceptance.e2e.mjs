@@ -463,6 +463,66 @@ try {
     } finally { await vb.close(); }
   }
 
+  // Phase 11: compatibility fallback — no AudioWorklet → ScriptProcessor capture still detects notes
+  const ctxNW = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+  await ctxNW.addInitScript(() => { delete window.AudioWorkletNode; });
+  const nw = await ctxNW.newPage();
+  await nw.goto(URL + '?debug');
+  await nw.waitForFunction(() => window.fretboardLive);
+  await nw.evaluate(() => window.fretboardLive.controller.start('simulation'));
+  await nw.waitForTimeout(500);
+  await nw.evaluate(() => window.fretboardLive.controller.tone?.tone(220, 1.5));
+  await nw.waitForFunction(() => window.fretboardLive.liveStore.get().activeNotes.some((n) => n.midi === 57), null, { timeout: 4000 }).catch(() => undefined);
+  const nwr = await nw.evaluate(() => ({ cap: window.fretboardLive.liveStore.get().diag.capture, notes: window.fretboardLive.liveStore.get().history.map((h) => h.midi) }));
+  await nw.evaluate(() => window.fretboardLive.controller.stop());
+  check('Without AudioWorklet, the ScriptProcessor fallback still detects notes', nwr.cap === 'script-processor' && nwr.notes.includes(57), `capture ${nwr.cap}, notes ${nwr.notes.join(',') || 'none'}`);
+  await ctxNW.close();
+
+  // Phase 11: responsive layouts — no horizontal page overflow on any page at five screen sizes
+  const sizes = [[390, 844], [768, 1024], [1024, 768], [1440, 900], [1920, 1080]];
+  const pages = ['perform', 'live', 'analyze', 'scales', 'chords', 'circle', 'practice', 'history', 'settings'];
+  const ctxR = await browser.newContext();
+  const rp = await ctxR.newPage();
+  await rp.goto(URL + '?debug');
+  await rp.waitForFunction(() => window.fretboardLive);
+  const overflows = [];
+  for (const [w, h] of sizes) {
+    await rp.setViewportSize({ width: w, height: h });
+    for (const pg of pages) {
+      await rp.evaluate((p) => window.fretboardLive.settingsStore.set({ page: p }), pg);
+      await rp.waitForTimeout(250);
+      const o = await rp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      if (o > 1) overflows.push(`${pg}@${w}: ${o}px`);
+    }
+  }
+  check('Responsive layouts: 9 pages × 5 screen sizes without horizontal overflow', overflows.length === 0, overflows.length ? overflows.join(', ') : `${sizes.length * pages.length} page/size combinations checked`);
+  await ctxR.close();
+
+  // Phase 11: extended operation — 40 s of continuous playing; bounded state and heap
+  const ctxL = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const lp = await ctxL.newPage();
+  await lp.goto(URL + '?debug');
+  await lp.waitForFunction(() => window.fretboardLive);
+  await lp.evaluate(() => window.fretboardLive.settingsStore.set({ page: 'live' }));
+  const cdp = await ctxL.newCDPSession(lp);
+  await cdp.send('Performance.enable');
+  const heap = async () => { await cdp.send('HeapProfiler.collectGarbage'); const m = await cdp.send('Performance.getMetrics'); const g = (n) => m.metrics.find((x) => x.name === n)?.value ?? 0; return { heap: g('JSHeapUsedSize') / 1e6, nodes: g('Nodes'), listeners: g('JSEventListeners') }; };
+  await lp.evaluate(() => window.fretboardLive.controller.start('simulation'));
+  const phrase = [57, 60, 62, 64, 67, 69, 72, 69, 67, 64, 62, 60];
+  const play = (secs) => lp.evaluate(async ([ph, secs]) => {
+    const end = performance.now() + secs * 1000;
+    while (performance.now() < end) { window.fretboardLive.controller.tone?.sequence(ph, 480); await new Promise((r) => setTimeout(r, ph.length * 125 + 50)); }
+  }, [phrase, secs]);
+  await play(8);
+  const h0 = await heap();
+  await play(32);
+  const h1 = await heap();
+  const sizesL = await lp.evaluate(() => { const l = window.fretboardLive.liveStore.get(); return { history: l.history.length, tab: l.tab.length, released: l.released.length, active: l.activeNotes.length, listening: l.listening }; });
+  await lp.evaluate(() => window.fretboardLive.controller.stop());
+  check('Extended operation (40 s, ~300 notes): state stays bounded and the heap does not keep growing', sizesL.listening && sizesL.history <= 500 && sizesL.released <= 9 && h1.heap - h0.heap < 15 && h1.nodes - h0.nodes < 2000,
+    `heap ${h0.heap.toFixed(1)} → ${h1.heap.toFixed(1)} MB, DOM nodes ${h0.nodes} → ${h1.nodes}, listeners ${h0.listeners} → ${h1.listeners}; history ${sizesL.history}, released ${sizesL.released}`);
+  await ctxL.close();
+
   // Mobile layout
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await mobile.goto(URL);

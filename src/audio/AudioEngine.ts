@@ -66,6 +66,10 @@ export class AudioEngine {
   private hpf: BiquadFilterNode | null = null;
   private lpf: BiquadFilterNode | null = null;
   private worklet: AudioWorkletNode | null = null;
+  /** fallback capture when AudioWorklet is unavailable (main-thread, higher latency) */
+  private scriptNode: ScriptProcessorNode | null = null;
+  /** which capture path is running */
+  captureKind: 'worklet' | 'script-processor' | null = null;
   private sink: GainNode | null = null;
   private worker: Worker | null = null;
   private cfg: EngineConfig;
@@ -112,7 +116,8 @@ export class AudioEngine {
     this.ctx = ctx;
     this.source = source;
     try {
-      await ctx.audioWorklet.addModule(`${import.meta.env.BASE_URL}worklets/capture-processor.js`);
+      const useWorklet = typeof AudioWorkletNode !== 'undefined' && !!ctx.audioWorklet;
+      if (useWorklet) await ctx.audioWorklet.addModule(`${import.meta.env.BASE_URL}worklets/capture-processor.js`);
       this.gain = ctx.createGain();
       this.gain.gain.value = dbToGain(this.cfg.inputGainDb);
       this.hpf = ctx.createBiquadFilter();
@@ -122,20 +127,50 @@ export class AudioEngine {
       this.lpf.type = 'lowpass';
       this.lpf.Q.value = 0.707;
       this.applyFilters();
-      this.worklet = new AudioWorkletNode(ctx, 'fretboard-capture', {
-        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { hop: HOP, channel: this.cfg.channel ?? 'auto' },
-      });
-      this.worklet.onprocessorerror = () => this.fault({ kind: 'worklet-error', message: 'The audio capture processor crashed.', fatal: true });
-      this.worklet.port.onmessage = (e: MessageEvent) => {
-        if (e.data?.type === 'channel-info') {
-          this.channelInfo = { count: e.data.count, active: e.data.active };
-          this.onChannelInfo?.(this.channelInfo);
-        }
-      };
-      // Worklets only run when pulled by the graph: connect through a muted sink.
+      // Capture runs in an AudioWorklet; browsers without one fall back to a
+      // ScriptProcessorNode (deprecated, main thread, +~21 ms buffering, first channel only).
+      const ch = new MessageChannel();
+      let capture: AudioNode;
+      if (useWorklet) {
+        this.worklet = new AudioWorkletNode(ctx, 'fretboard-capture', {
+          numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { hop: HOP, channel: this.cfg.channel ?? 'auto' },
+        });
+        this.worklet.onprocessorerror = () => this.fault({ kind: 'worklet-error', message: 'The audio capture processor crashed.', fatal: true });
+        this.worklet.port.onmessage = (e: MessageEvent) => {
+          if (e.data?.type === 'channel-info') {
+            this.channelInfo = { count: e.data.count, active: e.data.active };
+            this.onChannelInfo?.(this.channelInfo);
+          }
+        };
+        this.worklet.port.postMessage({ type: 'port', port: ch.port1 }, [ch.port1]);
+        capture = this.worklet;
+        this.captureKind = 'worklet';
+      } else {
+        const out = ch.port1;
+        const node = ctx.createScriptProcessor(1024, 1, 1);
+        let buf = new Float32Array(HOP), idx = 0;
+        node.onaudioprocess = (e) => {
+          const src = e.inputBuffer.getChannelData(0);
+          const t0 = e.playbackTime - src.length / ctx.sampleRate;
+          for (let i = 0; i < src.length; i++) {
+            buf[idx++] = src[i];
+            if (idx === HOP) {
+              out.postMessage({ samples: buf, time: t0 + i / ctx.sampleRate }, [buf.buffer]);
+              buf = new Float32Array(HOP);
+              idx = 0;
+            }
+          }
+        };
+        this.scriptNode = node;
+        this.channelInfo = { count: 1, active: 0 };
+        this.onChannelInfo?.(this.channelInfo);
+        capture = node;
+        this.captureKind = 'script-processor';
+      }
+      // Capture nodes only run when pulled by the graph: connect through a muted sink.
       this.sink = ctx.createGain();
       this.sink.gain.value = 0;
-      this.gain.connect(this.hpf).connect(this.lpf).connect(this.worklet).connect(this.sink).connect(ctx.destination);
+      this.gain.connect(this.hpf).connect(this.lpf).connect(capture).connect(this.sink).connect(ctx.destination);
 
       if (stream) {
         this.stream = stream;
@@ -150,8 +185,6 @@ export class AudioEngine {
 
       // Worker + direct worklet→worker channel
       this.worker = new Worker(new URL('../workers/PitchWorker.ts', import.meta.url), { type: 'module' });
-      const ch = new MessageChannel();
-      this.worklet.port.postMessage({ type: 'port', port: ch.port1 }, [ch.port1]);
       const config: ProcessorConfig = {
         sampleRate: ctx.sampleRate, bufferSize: this.cfg.bufferSize, algorithm: this.cfg.algorithm, gateDb: this.cfg.gateDb,
         clarityThreshold: this.cfg.clarityThreshold, a4: this.cfg.a4, mode: this.cfg.mode, range: this.cfg.range, tracker: this.cfg.tracker,
@@ -285,9 +318,11 @@ export class AudioEngine {
       t.stop();
     });
     this.stream = null;
-    for (const n of [this.mic, this.simBus, this.gain, this.hpf, this.lpf, this.worklet, this.sink]) n?.disconnect();
+    if (this.scriptNode) this.scriptNode.onaudioprocess = null;
+    for (const n of [this.mic, this.simBus, this.gain, this.hpf, this.lpf, this.worklet, this.scriptNode, this.sink]) n?.disconnect();
     this.worklet?.port.close();
-    this.mic = this.simBus = this.gain = this.hpf = this.lpf = this.worklet = this.sink = null;
+    this.mic = this.simBus = this.gain = this.hpf = this.lpf = this.worklet = this.sink = this.scriptNode = null;
+    this.captureKind = null;
     if (this.worker) {
       this.worker.onmessage = null;
       this.worker.onerror = null;

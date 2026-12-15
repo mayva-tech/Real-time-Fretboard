@@ -109,6 +109,7 @@ export function DiagnosticsPanel() {
           {row('Processing / frame', `${d.procMs.toFixed(2)} ms`)}
           {row('Poly processing', d.polyMs ? `${d.polyMs.toFixed(1)} ms` : '—')}
           {row('Frames / s', d.framesPerSec.toFixed(0))}
+          {row('Audio capture', d.capture === 'script-processor' ? 'ScriptProcessor (fallback)' : d.capture === 'worklet' ? 'AudioWorklet' : '—')}
           {row('Worker→UI delay', `${d.pipelineMs.toFixed(1)} ms`)}
           {row('Window length', d.windowLatencyMs ? `${d.windowLatencyMs.toFixed(1)} ms` : '—')}
         </div>

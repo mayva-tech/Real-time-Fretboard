@@ -266,14 +266,20 @@ export function SettingsPage() {
       <Panel title="Browser compatibility">
         <ul className="grid gap-1 text-xs">
           {([
-            ['Secure context (HTTPS/localhost)', compat.secureContext],
-            ['Microphone (getUserMedia)', compat.getUserMedia],
-            ['AudioWorklet', compat.audioWorklet],
-            ['Web MIDI', compat.webMidi],
-            ['BroadcastChannel (overlay)', compat.broadcastChannel],
-            ['IndexedDB (history)', compat.indexedDb],
-          ] as [string, boolean][]).map(([k, v]) => (
-            <li key={k} className="flex justify-between"><span className="text-zinc-400">{k}</span><Badge tone={v ? 'green' : 'red'}>{v ? 'available' : 'missing'}</Badge></li>
+            ['Secure context (HTTPS/localhost)', compat.secureContext, 'needed for the microphone'],
+            ['Microphone (getUserMedia)', compat.getUserMedia, 'use Simulation, MIDI or file analysis'],
+            ['AudioWorklet', compat.audioWorklet, 'fallback: ScriptProcessor capture (more latency)'],
+            ['Web MIDI', compat.webMidi, 'MIDI guitars unavailable'],
+            ['BroadcastChannel (overlay)', compat.broadcastChannel, 'use the WebSocket bridge'],
+            ['IndexedDB (history)', compat.indexedDb, 'sessions are not saved'],
+            ['WebAssembly (hand tracking)', compat.webAssembly, 'camera tracking unavailable'],
+            ['Video frame callback', compat.videoFrameCallback, 'fallback: animation frames'],
+            ['Service worker (offline)', compat.serviceWorker, 'no offline mode'],
+          ] as [string, boolean, string][]).map(([k, v, fb]) => (
+            <li key={k} className="flex items-center justify-between gap-2" data-testid="compat-row" data-ok={v}>
+              <span className="text-zinc-400">{k}{!v && <span className="block text-[10px] text-zinc-500">{fb}</span>}</span>
+              <Badge tone={v ? 'green' : 'red'}>{v ? 'available' : 'missing'}</Badge>
+            </li>
           ))}
         </ul>
         <p className="mt-2 text-[11px] text-zinc-500">Privacy: all processing is local. Nothing is recorded or uploaded; practice statistics stay in this browser.</p>

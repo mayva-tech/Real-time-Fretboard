@@ -25,8 +25,8 @@ npm run preview      # http://localhost:4173
 ## Tests
 
 ```bash
-npm test             # 285 unit/integration tests (Vitest, generated audio signals)
-npm run test:e2e     # 40 real-browser checks: Chrome + Playwright, guitar WAV as a fake microphone
+npm test             # 291 unit/integration tests (Vitest, generated audio signals)
+npm run test:e2e     # 43 real-browser checks: Chrome + Playwright, guitar WAV as a fake microphone
 npm run bench        # synthetic benchmarks: pipeline, fast-solo (7 200 notes), chords, chord intelligence, positions → bench-results/
 npm run lint && npm run typecheck   # what CI runs (.github/workflows/ci.yml) besides the above
 ```
@@ -94,6 +94,8 @@ npm run lint && npm run typecheck   # what CI runs (.github/workflows/ci.yml) be
 * Every "confidence" in the UI is a heuristic score (pitch clarity × stability, relative polyphonic salience, position-estimator score). None is a calibrated probability.
 * "USB audio" vs "Microphone" is guessed from the device name; browsers do not report the connection type.
 * Camera fretboard tracking is experimental. Its benefit was measured on **simulated** camera observations only (BENCHMARKS.md, Phase 9); no guitar video with known fingerings has been tested. The camera cannot tell a pressed finger from a hovering one, needs recalibration when the guitar or camera moves, and in headless software rendering processed only ~3 frames/s (a GPU is expected to be much faster, not measured).
+* Benchmarks use generated audio. To measure real recordings, add your own (licensed) takes in the format described in [dataset/README.md](dataset/README.md) and run `DATASET=path npm run bench -- dataset`.
+* Browsers without AudioWorklet fall back to a ScriptProcessor capture: it works, with about 21 ms more latency and first-channel input only.
 * OBS Browser Sources run in OBS's own browser: they receive notes through the optional local bridge (`npm run bridge`). Without it, Window Capture of the overlay window (green/dark background) is the route.
 
 ## Architecture

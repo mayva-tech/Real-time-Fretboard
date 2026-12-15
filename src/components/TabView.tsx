@@ -43,7 +43,7 @@ export function TabView() {
         </Button>
         <Button className="!py-1" disabled={!tab.length || playing} onClick={() => void play()}>{playing ? <Pause size={12} /> : <Play size={12} />} Play back</Button>
         <label className="flex items-center gap-1 text-zinc-400">Tempo <input type="number" min={30} max={240} value={tempo} onChange={(e) => setTempo(+e.target.value || 90)} className="w-14 rounded bg-ink-900 px-1 py-0.5" /> BPM</label>
-        <span className="ml-auto flex gap-1">
+        <span className="ml-auto flex flex-wrap gap-1">
           <Button className="!py-1" disabled={!tab.length} onClick={() => download('fretboard-live-tab.txt', ascii, 'text/plain')}><Download size={12} />TXT</Button>
           <Button className="!py-1" disabled={!tab.length} onClick={() => download('fretboard-live-tab.json', toJson(tab, s.tuning, tempo), 'application/json')}><Download size={12} />JSON</Button>
           <Button className="!py-1" disabled={!tab.length} onClick={() => download('fretboard-live.mid', toMidiFile(tab, tempo, s.tuning.length) as Uint8Array<ArrayBuffer>, 'audio/midi')}><Download size={12} />MIDI</Button>

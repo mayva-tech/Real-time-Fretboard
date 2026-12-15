@@ -178,7 +178,7 @@ class Controller {
       diag: {
         ...EMPTY_DIAG, sampleRate: eng.sampleRate, bufferSize: s.bufferSize, hop: eng.hop, baseLatencyMs: eng.baseLatency * 1000,
         windowLatencyMs: eng.sampleRate ? (win / eng.sampleRate) * 1000 : 0, effectiveWindow: win, rangeMinMidi: range.minMidi, rangeMaxMidi: range.maxMidi,
-        contextState: eng.contextState, recoveries: liveStore.get().diag.recoveries,
+        contextState: eng.contextState, recoveries: liveStore.get().diag.recoveries, capture: eng.captureKind,
       },
       sessionStart: liveStore.get().sessionStart ?? performance.now(),
     });

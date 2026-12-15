@@ -8,6 +8,7 @@ on:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,9 +22,20 @@ jobs:
         run: npm run typecheck
       - name: Unit and regression tests
         run: npm test
-      - name: Production build
-        run: npx vite build
+      - name: Production build (also fetches the hand-tracking model into public/vision)
+        run: npm run build
       - name: Browser acceptance tests (headless Chrome, fake microphone)
         run: npm run test:e2e
         env:
           CHROME_PATH: /usr/bin/google-chrome
+      - name: Benchmarks (reports only, not pass/fail)
+        if: always()
+        run: npm run bench
+        continue-on-error: true
+      - name: Upload benchmark reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-results
+          path: bench-results/*.md
+          if-no-files-found: ignore

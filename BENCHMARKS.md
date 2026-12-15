@@ -15,6 +15,9 @@ Environment for the runs below: cloud Linux container, 4 vCPU Intel Xeon @ 2.1 G
 | Chord benchmark (mono vs poly vs auto) | `npm run bench` → `bench-results/chords.md` |
 | Position benchmark (string/fret choice, greedy vs beam) | `npm run bench` → `bench-results/position-<label>.md` |
 | Chord intelligence benchmark (29 voicings: detector, naming, fingering) | `npm run bench` → `bench-results/chord-intel-<label>.md` |
+| Vision fusion (simulated camera) | `npm run bench` → `bench-results/vision-current.md` |
+| Your own recordings (dataset/README.md) | `DATASET=path npm run bench -- dataset` → `bench-results/dataset-<name>.md` |
+| Performance budgets (asserted, numbers printed) | `npx vitest run src/tests/phase11-perf.test.ts --silent=false` |
 | External-model evaluation | `ML_DIR=/tmp/ml/data npm run bench` (exports signals), run the model, then `ML_DIR=… ML_RESULTS=…json npm run bench` |
 
 `npm run bench` runs `src/benchmarks/pipeline.bench.test.ts`. It feeds Karplus-Strong-style plucks (`synthPluck`) through the same `AudioProcessor` the worker uses, at 48 kHz, hop 512, MPM @ 2048, and scores note-ons against ground truth (±120 ms onset tolerance).
@@ -369,6 +372,30 @@ Other findings:
 - MediaPipe Hand Landmarker found the hand in a real photo fed as the camera at 1280×720.
 - It ran at about 3 fps, roughly 300 ms per frame.
 - No GPU device has been measured yet.
+
+## Phase 11 — performance targets and long-run checks (§40)
+
+Measured in this container: Node 22 on a shared cloud CPU, and headless Chrome with software rendering. Real devices were not measured. "Asserted" means CI fails above the stated threshold. Those thresholds are looser than the targets, so slow CI runners do not cause flaky failures.
+
+| Area | Target | Asserted | Measured |
+|---|---|---|---|
+| Mono analysis per 512-sample hop (budget 10.7 ms at 48 kHz) | < 2 ms mean | mean < 5.3 ms, p95 < 10.7 ms | mean 0.20 ms, p95 0.38 ms |
+| Poly analysis per hop | < 5 ms mean | mean < 10.7 ms | mean 0.62 ms, p95 2.4 ms |
+| Position tracker (beam 8) per note | < 0.5 ms | p95 < 2 ms | median 0.02 ms, p95 0.05 ms |
+| Live fretboard render during a fast run | ≥ 50 fps, p95 render+commit < 8 ms | > 30 fps (e2e) | 56 fps, p95 6.0 ms |
+| Offline analysis speed | ≥ 10× real time | — | 44–72× (generated sample dataset) |
+| Hand tracking | ≥ 15 fps on a GPU | — | 3 fps / 300 ms per frame in headless software rendering (GPU not measured) |
+| 40 s continuous playing (~300 notes) | heap growth < 15 MB, DOM nodes stable | yes (e2e) | heap 6.2 → 6.4 MB, nodes 2217 → 2219, listeners 447 → 447 |
+| Layouts | no horizontal overflow | 9 pages × 5 sizes (e2e) | 45/45 pass, after fixing the Live page tab toolbar at 390 px |
+
+The analysis lag the player feels is the onset latency and the window length from Phase 1, not the processing time above.
+
+**Dataset runner, on the generated sample** (3 phrases, 28 notes, synthetic):
+- F1 1.000
+- String correct 26/28
+- Median onset latency 56–72 ms
+
+This only shows that the runner works. Real recordings are still needed (dataset/README.md).
 
 ## Not measured yet (needs a physical guitar or recordings)
 

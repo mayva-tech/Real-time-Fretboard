@@ -7,6 +7,9 @@ export interface CompatReport {
   webMidi: boolean;
   broadcastChannel: boolean;
   indexedDb: boolean;
+  webAssembly: boolean;
+  videoFrameCallback: boolean;
+  serviceWorker: boolean;
 }
 
 export function compatibility(): CompatReport {
@@ -18,6 +21,9 @@ export function compatibility(): CompatReport {
     webMidi: typeof navigator !== 'undefined' && 'requestMIDIAccess' in navigator,
     broadcastChannel: typeof BroadcastChannel !== 'undefined',
     indexedDb: typeof indexedDB !== 'undefined',
+    webAssembly: typeof WebAssembly !== 'undefined',
+    videoFrameCallback: typeof HTMLVideoElement !== 'undefined' && 'requestVideoFrameCallback' in HTMLVideoElement.prototype,
+    serviceWorker: typeof navigator !== 'undefined' && 'serviceWorker' in navigator,
   };
 }
 

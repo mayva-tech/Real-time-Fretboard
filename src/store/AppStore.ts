@@ -373,6 +373,8 @@ export interface Diagnostics {
   /** onset → detection measured with the built-in test-tone generator */
   measuredDetectMs: number | null;
   framesPerSec: number;
+  /** audio capture path: AudioWorklet, or the ScriptProcessor fallback */
+  capture: 'worklet' | 'script-processor' | null;
   /** analysis window actually in use (raised automatically for low tunings) */
   effectiveWindow: number;
   /** detector search range for the configured instrument */
@@ -439,7 +441,7 @@ export interface LiveState {
 
 export const EMPTY_DIAG: Diagnostics = {
   rms: 0, peak: 0, clipping: false, gateOpen: false, rawFreq: 0, clarity: 0, octaveCorrected: false, procMs: 0, polyMs: 0,
-  sampleRate: 0, bufferSize: 0, hop: 0, baseLatencyMs: 0, windowLatencyMs: 0, pipelineMs: 0, measuredDetectMs: null, framesPerSec: 0,
+  sampleRate: 0, bufferSize: 0, hop: 0, baseLatencyMs: 0, windowLatencyMs: 0, pipelineMs: 0, measuredDetectMs: null, framesPerSec: 0, capture: null,
   effectiveWindow: 0, rangeMinMidi: 0, rangeMaxMidi: 0, contextState: 'closed', recoveries: 0,
 };
 
