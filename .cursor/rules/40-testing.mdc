@@ -9,3 +9,4 @@ alwaysApply: true
 - New pure logic (theory, guitar, DSP) gets unit tests in `src/tests/`.
 - Keep the acceptance-test table in README.md accurate. Clearly separate what's automated from what needs a physical guitar, mic or MIDI pickup.
 - When re-running after a failure, re-run only the failing file (`npx vitest run src/tests/<file>`) until it passes, then run the full suite once.
+- V3: `npm run test:e2e:studio` (part A MOCK backend = UI only; part B REAL backend, real separation only with STUDIO_MODELS_DIR). Backend: `cd backend && ruff check . && python -m pytest`; real-model tests need FRETBOARD_REAL_MODEL=1 and downloaded weights.
