@@ -14,6 +14,7 @@ Environment for the runs below: cloud Linux container, 4 vCPU Intel Xeon @ 2.1 G
 | Fast-solo benchmark (7 200 notes, writes `bench-results/solo-<label>.md/.json`) | `npm run bench` (env: `BENCH_LABEL`, `BENCH_PROFILE=lead`, `BENCH_MODE=auto\|poly`, `BENCH_CFG='{"tracker":{...}}'`) |
 | Chord benchmark (mono vs poly vs auto) | `npm run bench` → `bench-results/chords.md` |
 | Position benchmark (string/fret choice, greedy vs beam) | `npm run bench` → `bench-results/position-<label>.md` |
+| Chord intelligence benchmark (29 voicings: detector, naming, fingering) | `npm run bench` → `bench-results/chord-intel-<label>.md` |
 | External-model evaluation | `ML_DIR=/tmp/ml/data npm run bench` (exports signals), run the model, then `ML_DIR=… ML_RESULTS=…json npm run bench` |
 
 `npm run bench` runs `src/benchmarks/pipeline.bench.test.ts`. It feeds Karplus-Strong-style plucks (`synthPluck`) through the same `AudioProcessor` the worker uses, at 48 kHz, hop 512, MPM @ 2048, and scores note-ons against ground truth (±120 ms onset tolerance).
@@ -215,6 +216,66 @@ Reading:
 **Not measured:**
 - String-timbre evidence. The calibration and model exist but are experimental and off by default. Synthetic plucks cannot show whether real strings differ enough, so this needs recordings from a real guitar.
 - Region-change smoothness on real playing.
+
+## Phase 4 — chord intelligence benchmark (§18–20)
+
+`npm run bench` → `bench-results/chord-intel-<label>.md` (`chord-intel.bench.test.ts`, voicings in `chordCorpus.ts`).
+
+**Corpus.** 29 voicings, each written as its real shape:
+- power chords, open chords, E- and A-shape barres
+- sevenths, sus chords, add9, E9 at the 7th fret
+- inversions (D/F#, C/G)
+- double stops, adjacent semitones (E4 + F4) and octaves
+- slow (120 ms) ringing arpeggios
+
+**Method.**
+- Synthetic plucks, strummed 15 ms apart, through the real `AudioProcessor` in Polyphonic mode with the instrument range.
+- Detector metrics are exact pitch+octave precision/recall, averaged over each fresh analysis from 0.3 to 1.2 s after the last string.
+- The chord name is the top `detectChords` result for the most frequent detected set.
+- The fingering metric runs the new solver on the *true* pitch set and compares its result with the real shape.
+
+| Measure | Result |
+|---|---|
+| Detector precision (exact pitch + octave) | 0.919 |
+| Detector recall (exact pitch + octave) | **0.743** |
+| Pitch-class recall (octave forgiven) | 0.991 |
+| False harmonic notes per analysis | 0.11 |
+| Other false notes per analysis | 0.17 |
+| Chord name correct (24 named cases) | 22 / 24 (fails: F5 with a false E4; C/G named Cadd9/G because of a false D4) |
+| Fingering solver: real shape ranked first | **26 / 29** |
+| Fingering solver: real shape in top 3 | **29 / 29** |
+
+The 3 fingerings not ranked first are equally valid alternatives:
+- D4+F#4 placed at frets 3/2 instead of 7/7.
+- E4+F4 without the open string.
+- E3+E4 with the open high E.
+
+By kind (detector precision / recall):
+
+| Kind | Precision / recall |
+|---|---|
+| power | 0.80 / 0.91 |
+| open | 1.00 / 0.72 |
+| barre | 1.00 / 0.61 |
+| seventh | 0.96 / 0.82 |
+| sus | 0.92 / 0.64 |
+
+**The main detector weakness is octave doublings.** Recall is lost almost entirely on doubled pitches: G major is heard as G2 B2 D3 B3, and both G3 and G4 are missing. Pitch classes are complete (0.99), so chord names work, but exact octaves do not.
+
+**Two fixes were tried and measured; neither was adopted.**
+
+| Variant | Precision | Recall | False harmonics / analysis |
+|---|---|---|---|
+| Current detector (kept) | 0.919 | 0.743 | 0.11 |
+| + doubling search by spectral smoothness (margin 1.3) | 0.856 | 0.759 | 0.45 |
+| + doubling search (margin 2.0 / 3.5) | 0.901 / 0.909 | 0.748 / 0.743 | 0.21 / 0.18 |
+| + octave verification (margin 1.0) | 0.925 | 0.698 | 0.06 |
+| + octave verification (margin 1.3) | 0.925 | 0.666 | 0.04 |
+
+- **Doubling search** (Klapuri-style spectral smoothness) adds upper octaves when the lower note's harmonics are stronger than its neighbours predict.
+- **Octave verification** removes octave-up notes that the lower note explains.
+
+Neither improves the precision/recall balance. On these signals, the harmonic amplitudes of a plucked string vary too much from harmonic to harmonic for smoothness to separate a doubling from the note's own partials. Both remain as off-by-default options (`doublings`, `verifyOctaves`) for testing on real recordings. Likely next steps are onset timing per string within the strum, inharmonicity, or a neural model, all of which need real recordings.
 
 ## Not measured yet (needs a physical guitar or recordings)
 

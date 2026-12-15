@@ -253,4 +253,19 @@ describe('LiveController position features', () => {
     expect(liveStore.get().tab[0]).toMatchObject({ string: 1, fret: 12 });
     expect(liveStore.get().region).toMatchObject({ lo: 12, hi: 17, locked: true });
   });
+
+  it('Phase 4: simultaneous polyphonic notes are placed as one playable chord shape', async () => {
+    settingsStore.set({ detectionMode: 'poly' });
+    await c.start('live');
+    const chord = [48, 52, 55, 60, 64]; // C major, open voicing
+    const poly = chord.map((midi) => ({ midi, salience: 0.8, strength: 1, support: 2 }));
+    eng.onFrame?.({ frame: { ...frameWith([], 0.2), poly }, arrivalAudioTime: 0.2 });
+    const l = liveStore.get();
+    expect(l.chordShape?.shape?.map((f) => (f === null ? 'x' : f)).join('')).toBe('x32010');
+    const placed = l.activeNotes.map((n) => `${n.midi}:${n.estimate?.string}:${n.estimate?.fret}`).sort();
+    expect(placed).toEqual(['48:1:3', '52:2:2', '55:3:0', '60:4:1', '64:5:0']);
+    expect(l.tab.find((t) => t.midi === 48)).toMatchObject({ string: 1, fret: 3 });
+    eng.onFrame?.({ frame: { ...frameWith([], 0.4), poly: [] }, arrivalAudioTime: 0.4 });
+    expect(liveStore.get().chordShape).toBeNull();
+  });
 });

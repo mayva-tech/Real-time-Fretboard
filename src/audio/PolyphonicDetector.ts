@@ -20,6 +20,13 @@ export interface PolyOptions {
   a4?: number;
   /** relative salience (vs strongest) needed to accept an additional note */
   relThreshold?: number;
+  /** look for octave / 12th / two-octave doublings by spectral smoothness (Phase 4) */
+  doublings?: boolean;
+  /** how far above the smooth-envelope prediction a partial must be to count as a doubling */
+  doublingMargin?: number;
+  /** drop octave-up notes that the lower note's smooth envelope explains (Phase 4) */
+  verifyOctaves?: boolean;
+  verifyMargin?: number;
 }
 
 /**
@@ -42,7 +49,7 @@ export class PolyphonicDetector {
 
   constructor(opts: PolyOptions) {
     this.opts = {
-      windowSize: 8192, minMidi: 40, maxMidi: 88, maxPolyphony: 6, a4: 440, relThreshold: 0.22, ...opts,
+      windowSize: 8192, minMidi: 40, maxMidi: 88, maxPolyphony: 6, a4: 440, relThreshold: 0.22, doublings: false, doublingMargin: 2.0, verifyOctaves: false, verifyMargin: 1.0, ...opts,
     };
     // NOTE: the 40–88 defaults only apply when no range is given; the live pipeline always
     // passes the range of the configured instrument (see InstrumentRange.rangeFor).
@@ -141,8 +148,70 @@ export class PolyphonicDetector {
       }
       found.push({ midi: c.midi, salience: c.sal, strength: c.sal, support: 1 });
     }
+    if (this.opts.verifyOctaves) this.verifyOctaves(cands, found);
+    if (this.opts.doublings) this.addDoublings(cands, found, firstSal);
     const top = found.length ? Math.max(...found.map((f) => f.salience)) : 1;
     return found.map((f) => ({ ...f, salience: f.salience / top })).sort((a, b) => a.midi - b.midi);
+  }
+
+  /**
+   * Remove accepted notes at +12 / +19 / +24 above another accepted note when the lower
+   * note's own smooth harmonic envelope already accounts for them (octave-up errors that
+   * the salience order let in first).
+   */
+  private verifyOctaves(cands: { midi: number; sal: number; amps: number[] }[], found: PolyNote[]): void {
+    const byMidi = new Map(cands.map((c) => [c.midi, c]));
+    for (let i = found.length - 1; i >= 0; i--) {
+      const c = byMidi.get(found[i].midi);
+      if (!c) continue;
+      const lower = found.filter((n) => DOUBLING_RATIO[c.midi - n.midi]).sort((a, b) => a.midi - b.midi)[0];
+      if (!lower) continue;
+      const L = byMidi.get(lower.midi);
+      if (!L) continue;
+      const { fundRes } = doublingResidual(c, L, DOUBLING_RATIO[c.midi - lower.midi], this.opts.verifyMargin);
+      if (fundRes < c.amps[0] * 0.25) found.splice(i, 1);
+    }
+  }
+
+  /**
+   * Octave / 12th / two-octave doublings (Phase 4). Every partial of an upper note at
+   * +12, +19 or +24 semitones lies on a partial of the lower note, so the greedy pass
+   * calls it "explained". A plucked string's harmonic amplitudes vary smoothly, so the
+   * lower note alone predicts roughly the mean of its neighbouring harmonics at those
+   * frequencies (spectral smoothness, after Klapuri 2003). Energy well above that
+   * prediction, starting at the upper note's own fundamental, is credited to a doubling.
+   */
+  private addDoublings(cands: { midi: number; sal: number; amps: number[] }[], found: PolyNote[], firstSal: number): void {
+    const byMidi = new Map(cands.map((c) => [c.midi, c]));
+    const ratio: Record<number, number> = { 12: 2, 19: 3, 24: 4 };
+    const added: PolyNote[] = [];
+    for (const c of cands) {
+      if (found.length + added.length >= this.opts.maxPolyphony) break;
+      if (found.some((n) => n.midi === c.midi) || added.some((n) => n.midi === c.midi)) continue;
+      const lower = found.filter((n) => ratio[c.midi - n.midi]).sort((a, b) => a.midi - b.midi)[0];
+      if (!lower || found.some((n) => Math.abs(n.midi - c.midi) === 1)) continue;
+      const L = byMidi.get(lower.midi);
+      if (!L) continue;
+      const r = ratio[c.midi - lower.midi];
+      // predicted amplitude of the lower note at its harmonic j (1-based): mean of the two neighbours
+      const smooth = (j: number) => {
+        const a = L.amps[j - 2] ?? 0, b = L.amps[j] ?? 0;
+        return j < L.amps.length ? (a + b) / 2 : a;
+      };
+      let own = 0, total = 0;
+      for (let h = 1; h * r <= L.amps.length; h++) {
+        const obs = c.amps[h - 1];
+        const res = Math.max(0, obs - smooth(h * r) * this.opts.doublingMargin);
+        const w = Math.pow(0.86, h - 1);
+        own += res * w;
+        total += obs * w;
+      }
+      const fundRes = c.amps[0] - smooth(r) * this.opts.doublingMargin;
+      if (total <= 0 || fundRes <= 0) continue;
+      if (fundRes < c.amps[0] * 0.35 || own < firstSal * this.opts.relThreshold * 0.5) continue;
+      added.push({ midi: c.midi, salience: own, strength: own, support: 1 });
+    }
+    found.push(...added);
   }
 
   /** Temporally stabilised estimate: a note must appear in 2 of the last 3 analyses. */
@@ -161,6 +230,24 @@ export class PolyphonicDetector {
   reset(): void {
     this.history = [];
   }
+}
+
+const DOUBLING_RATIO: Record<number, number> = { 12: 2, 19: 3, 24: 4 };
+
+/** Energy of candidate `c` beyond what the lower note `L` predicts at the shared partials (spectral smoothness). */
+function doublingResidual(c: { amps: number[] }, L: { amps: number[] }, r: number, margin: number): { own: number; total: number; fundRes: number } {
+  const smooth = (j: number) => {
+    const a = L.amps[j - 2] ?? 0, b = L.amps[j] ?? 0;
+    return j < L.amps.length ? (a + b) / 2 : a;
+  };
+  let own = 0, total = 0;
+  for (let h = 1; h * r <= L.amps.length; h++) {
+    const obs = c.amps[h - 1];
+    const w = Math.pow(0.86, h - 1);
+    own += Math.max(0, obs - smooth(h * r) * margin) * w;
+    total += obs * w;
+  }
+  return { own, total, fundRes: c.amps[0] - smooth(r) * margin };
 }
 
 function peakNear(mag: Float64Array, bin: number, radius: number): [number, number] {

@@ -93,8 +93,32 @@ Limitations:
 - The fitted weights come from synthetic phrases. They need re-fitting on real labelled playing (Phase 11 dataset).
 - With a region locked, the beam's live display is 3 points below V1 on the hand-written set.
 
-## Phase 4 — Polyphonic chord intelligence ⏳
-False-harmonic rejection (Drop C test still shows a spurious G3/C#6, see BENCHMARKS.md), constrained chord fingering solver, inversion / bass / alternative names.
+## Phase 4 — Polyphonic chord intelligence ✅ (detector gain not achieved; documented)
+
+All numbers are in BENCHMARKS.md.
+
+1. ⚠️ **Multi-note detection (§18).** A 29-voicing benchmark was built. The detector scores precision 0.92, exact-octave recall 0.74 and pitch-class recall 0.99.
+   - Two octave fixes were implemented and measured: doubling search by spectral smoothness, and octave verification.
+   - Neither improved the precision/recall balance, so both stay as off-by-default options and the detector is unchanged.
+   - **Octave doublings remain the main gap.** They need real recordings, plus per-string onset timing, inharmonicity or a neural model.
+2. ✅ **Playable chord-fingering solver (§19).** `ChordFingering.solveFingering` enforces:
+   - one pitch per string
+   - valid frets and capo
+   - at most 4 fingers after the best (partial) barre
+   - a span of at most 5 frets
+
+   It ranks shapes by span, neck height, inner muted strings, crossed voices, open strings and the previous hand position. It returns alternatives with relative weights, the barre and the finger count.
+   - When nothing is playable it reports why instead of inventing tablature.
+   - On the true pitch sets the real shape is ranked first for 26/29 voicings and is in the top 3 for 29/29.
+   - In Polyphonic and Auto modes, simultaneous notes are now placed on the fretboard and in the tab as one shape. MIDI and user-corrected positions are never moved.
+3. ✅ **Chord recognition (§20).** The chord readout now shows:
+   - name, root, chord tones, intervals and inversion (most of these already existed)
+   - bass note, the notes heard and the likely shape (frets, fingers, barre, "other shapes are close")
+   - a "no playable shape" warning
+   - alternative names
+   - compatible scales, arpeggio ideas and resolution chords (new `resolutionChords`, functional rules of thumb)
+
+   Chord names are right for 22/24 named voicings from the detected sets.
 
 ## Phases 5–12 ⏳
 Performance Mode UI, display modes and themes, auto-scroll/zoom, render performance, theory assistant, backing tracks, learning mode, offline file analysis, tab editing/export, overlay heartbeat + optional WebSocket bridge, webcam, computer-vision experiments, analytics, CI (started: `.github/workflows/ci.yml`), PWA, docs.

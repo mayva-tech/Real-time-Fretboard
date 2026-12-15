@@ -15,7 +15,7 @@ Real-time guitar fretboard visualiser. The browser listens to a guitar (mic / US
 
 ## Layout (keep the separation between audio, guitar logic, theory and rendering)
 - `src/audio/` — AudioEngine (graph, lifecycle), AudioInputManager (getUserMedia, devices, error text), AudioProcessor (per-hop pipeline used by the worker AND tests), PitchDetector, PolyphonicDetector (EXPERIMENTAL), HybridFusion (Auto, EXPERIMENTAL), OnsetDetector, DetectionProfiles, InstrumentRange, NoiseGate, NoteTracker, ToneGenerator (simulation only), Calibration.
-- `src/guitar/` — FretboardMapper (pitch → positions), FretboardModel (`computeMarkers`, orientation-agnostic), PositionService → PositionTracker (beam, smart mode) + PositionEstimator (V1 fallback), PlayingRegion, PositionPreferences, TimbreModel (experimental), TuningManager, TechniqueDetector, TablatureGenerator.
+- `src/guitar/` — FretboardMapper (pitch → positions), FretboardModel (`computeMarkers`, orientation-agnostic), PositionService → PositionTracker (beam, smart mode) + PositionEstimator (V1 fallback), PlayingRegion, PositionPreferences, TimbreModel (experimental), ChordFingering (playable chord shapes), TuningManager, TechniqueDetector, TablatureGenerator.
 - `src/theory/` — NoteUtils, ScaleEngine, ChordEngine, KeyDetector, CircleOfFifths, ImprovisationEngine. Pure functions, no React, no DOM.
 - `src/midi/` — MidiEngine (Web MIDI), MidiChannelMapper.
 - `src/store/` — AppStore (persisted `settingsStore` + non-persisted `liveStore`), LiveController (main-thread brain), OverlayBridge (BroadcastChannel), improvStore.

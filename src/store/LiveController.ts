@@ -10,6 +10,7 @@ import { MidiEngine, type MidiNoteEvent } from '../midi/MidiEngine';
 import { PositionService } from '../guitar/PositionService';
 import { PositionPreferences } from '../guitar/PositionPreferences';
 import { TimbreModel } from '../guitar/TimbreModel';
+import { solveFingering } from '../guitar/ChordFingering';
 import type { EstimatorContext } from '../guitar/PositionEstimator';
 import { TechniqueDetector } from '../guitar/TechniqueDetector';
 import { patternPositions } from '../guitar/FretboardModel';
@@ -512,6 +513,7 @@ class Controller {
     const midis = notes.map((n) => n.midi);
     const prev = liveStore.get().polyNotes;
     if (prev.length !== midis.length || prev.some((m, i) => m !== midis[i])) liveStore.set({ polyNotes: midis });
+    this.updateChordShape();
   }
 
   /** Hybrid (auto) mode: the worker already fused mono + poly into one note set. */
@@ -540,6 +542,54 @@ class Controller {
     const midis = notes.map((n) => n.midi);
     const prev = liveStore.get().polyNotes;
     if (prev.length !== midis.length || prev.some((m, i) => m !== midis[i])) liveStore.set({ polyNotes: midis });
+    this.updateChordShape();
+  }
+
+  private lastShapeKey = '';
+
+  /**
+   * Place the current simultaneous audio notes as one playable chord shape (Phase 4 solver)
+   * instead of note by note. The shape is an estimate; MIDI string data and user
+   * corrections always win. Reports ambiguity instead of inventing an impossible shape.
+   */
+  private updateChordShape(): void {
+    const ids = new Set(this.polyActive.values());
+    const l = liveStore.get();
+    const notes = l.activeNotes.filter((a) => ids.has(a.id) && a.string === undefined);
+    const key = notes.map((n) => n.midi).sort((a, b) => a - b).join(',');
+    if (key === this.lastShapeKey) return;
+    this.lastShapeKey = key;
+    if (notes.length < 2) {
+      if (l.chordShape) liveStore.set({ chordShape: null });
+      return;
+    }
+    const s = settingsStore.get();
+    const res = solveFingering(notes.map((n) => n.midi), { tuning: s.tuning, fretCount: s.fretCount, capo: s.capo, hand: this.positions.hand });
+    const best = res.fingerings[0];
+    if (!best) {
+      liveStore.set({ chordShape: { shape: null, fingers: 0, barre: null, weight: 0, ambiguous: true, reason: res.reason ?? 'no playable fingering', alternatives: 0 } });
+      return;
+    }
+    const posOf = new Map(best.positions.map((p) => [p.midi, p]));
+    const altsOf = (midi: number) => res.fingerings.slice(1).map((f) => ({ p: f.positions.find((q) => q.midi === midi)!, w: f.weight }))
+      .filter((a, i, arr) => a.p && !(a.p.string === posOf.get(midi)?.string) && arr.findIndex((b) => b.p?.string === a.p.string) === i)
+      .map((a) => ({ string: a.p.string, fret: a.p.fret, probability: a.w }));
+    const byId = new Map(notes.map((n) => [n.id, posOf.get(n.midi)]));
+    liveStore.set((st) => ({
+      activeNotes: st.activeNotes.map((a) => {
+        const p = byId.get(a.id);
+        return p ? { ...a, estimate: { string: p.string, fret: p.fret, probability: best.weight, alternatives: altsOf(a.midi) } } : a;
+      }),
+      tab: st.tab.map((t) => {
+        const p = byId.get(t.id);
+        return p && !t.confirmed && !t.edited ? { ...t, string: p.string, fret: p.fret, positionScore: best.weight } : t;
+      }),
+      history: st.history.map((h) => {
+        const p = byId.get(h.id);
+        return p && h.estimated ? { ...h, string: p.string, fret: p.fret } : h;
+      }),
+      chordShape: { shape: best.shape, fingers: best.fingers, barre: best.barre, weight: best.weight, ambiguous: res.ambiguous, alternatives: res.fingerings.length - 1 },
+    }));
   }
 
   // ------------------------------------------------------------------ MIDI
@@ -835,7 +885,8 @@ class Controller {
     this.polyActive.clear();
     this.fusedAttack.clear();
     this.midiActive.clear();
-    if (liveStore.get().activeNotes.length) liveStore.set({ activeNotes: [] });
+    this.lastShapeKey = '';
+    if (liveStore.get().activeNotes.length || liveStore.get().chordShape) liveStore.set({ activeNotes: [], chordShape: null });
     this.technique.noteOff();
   }
 

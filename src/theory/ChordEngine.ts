@@ -131,3 +131,35 @@ export function arpeggioSuggestions(rootPc: number, type: ChordType, flats: bool
   if (type.id === 'maj' || type.id === 'min') out.push(`Add the 7th: ${chordSymbol(rootPc, CHORD_BY_ID[type.id === 'maj' ? 'maj7' : 'm7'], flats)}`);
   return out;
 }
+
+export interface Resolution {
+  symbol: string;
+  why: string;
+}
+
+/**
+ * Common places a chord tends to move to (functional harmony rules of thumb, not
+ * a prediction): dominants resolve down a fifth, diminished chords up a semitone,
+ * sus chords to their major/minor triad, half-diminished as ii of a minor ii–V–i.
+ */
+export function resolutionChords(rootPc: number, type: ChordType, flats: boolean): Resolution[] {
+  const n = (pc: number, id: string) => chordSymbol(mod12(pc), CHORD_BY_ID[id], flats);
+  const has = (s: number) => type.semitones.includes(s);
+  const out: Resolution[] = [];
+  if (has(4) && has(10)) {
+    out.push({ symbol: n(rootPc + 5, 'maj'), why: 'V7 → I (down a fifth)' }, { symbol: n(rootPc + 5, 'min'), why: 'V7 → i' });
+  } else if (type.id === 'dim' || type.id === 'dim7') {
+    out.push({ symbol: n(rootPc + 1, 'maj'), why: 'leading-tone chord → up a semitone' }, { symbol: n(rootPc + 1, 'min'), why: 'vii° → i' });
+  } else if (type.id === 'm7b5') {
+    out.push({ symbol: n(rootPc + 5, '7'), why: 'iiø → V7 (minor ii–V)' });
+  } else if (type.id === 'sus4' || type.id === '7sus4' || type.id === 'sus2') {
+    out.push({ symbol: n(rootPc, 'maj'), why: 'suspension resolves' }, { symbol: n(rootPc, 'min'), why: 'suspension resolves (minor)' });
+  } else if (has(3)) {
+    out.push({ symbol: n(rootPc + 7, '7'), why: 'i → V7 (and back)' }, { symbol: n(rootPc + 5, 'min'), why: 'i → iv' }, { symbol: n(rootPc + 3, 'maj'), why: 'relative major' });
+  } else if (has(4)) {
+    out.push({ symbol: n(rootPc + 5, 'maj'), why: 'I → IV' }, { symbol: n(rootPc + 7, '7'), why: 'I → V7' }, { symbol: n(rootPc + 9, 'min'), why: 'relative minor' });
+  } else if (type.id === '5') {
+    out.push({ symbol: n(rootPc + 5, '5'), why: 'up a fourth' }, { symbol: n(rootPc + 7, '5'), why: 'up a fifth' });
+  }
+  return out;
+}

@@ -313,6 +313,18 @@ export interface Diagnostics {
 
 export type PermissionState = 'unknown' | 'prompt' | 'granted' | 'denied' | 'unsupported' | 'insecure';
 
+export interface ChordShapeInfo {
+  /** fret per string (low first), null = not played; null shape when nothing is playable */
+  shape: (number | null)[] | null;
+  fingers: number;
+  barre: { fret: number; fromString: number; toString: number } | null;
+  /** relative weight of this fingering among the alternatives (heuristic) */
+  weight: number;
+  ambiguous: boolean;
+  alternatives: number;
+  reason?: string;
+}
+
 export interface LiveState {
   /** unified input state (see InputStateMachine) — the single source of truth for what is active */
   input: InputState;
@@ -341,6 +353,8 @@ export interface LiveState {
   heat: Record<string, number>;
   /** estimated playing region (never a measured hand position) */
   region: Region | null;
+  /** playable shape of the current simultaneous notes (Phase 4 solver); an estimate */
+  chordShape: ChordShapeInfo | null;
   /** number of learned fingering corrections stored locally */
   learnedCorrections: number;
   /** string-timbre calibration samples stored, and the step waiting for a note */
@@ -381,6 +395,7 @@ export const liveStore = createStore<LiveState>({
   midiStatus: 'Not connected',
   heat: {},
   region: null,
+  chordShape: null,
   learnedCorrections: 0,
   timbreSamples: 0,
   timbreCapture: null,
