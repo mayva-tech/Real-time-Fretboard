@@ -1,0 +1,303 @@
+import { createStore, useStore } from './createStore';
+import type { PitchAlgorithm } from '../audio/PitchDetector';
+import type { DetectionMode } from '../audio/AudioProcessor';
+import type { PlayingStyle } from '../guitar/PositionEstimator';
+import type { TrackerState } from '../audio/NoteTracker';
+import { NoteTracker } from '../audio/NoteTracker';
+import type { TechniqueState } from '../guitar/TechniqueDetector';
+import type { TabEvent } from '../guitar/TablatureGenerator';
+import { STANDARD } from '../guitar/TuningManager';
+
+// ----------------------------------------------------------------------------
+// Persisted settings
+// ----------------------------------------------------------------------------
+
+export type Orientation = 'horizontal' | 'vertical';
+export type LabelMode = 'name' | 'degree' | 'interval' | 'stringFret' | 'frequency' | 'none';
+export type PositionMode = 'exact' | 'allOctaves' | 'range' | 'smart' | 'midi';
+export type FretboardTheme = 'rosewood' | 'ebony' | 'maple' | 'studio';
+export type ScalePattern = 'full' | `box${1 | 2 | 3 | 4 | 5}` | `nps${1 | 2 | 3 | 4 | 5 | 6 | 7}` | `caged-${'E' | 'D' | 'C' | 'A' | 'G'}`;
+export type Page = 'live' | 'scales' | 'chords' | 'circle' | 'practice' | 'history' | 'settings';
+
+export interface NoteColors {
+  live: string;
+  root: string;
+  chord: string;
+  scale: string;
+  target: string;
+  outside: string;
+  recent: string;
+}
+
+export interface Settings {
+  // guitar
+  tuningId: string; // preset id or 'custom'
+  tuning: number[]; // low → high
+  capo: number;
+  fretCount: 12 | 15 | 21 | 22 | 24;
+  // view
+  orientation: Orientation;
+  leftHanded: boolean;
+  zoom: number;
+  markerScale: number;
+  labelMode: LabelMode;
+  spacing: 'realistic' | 'equal';
+  viewRange: [number, number]; // visible frets
+  theme: FretboardTheme;
+  colors: NoteColors;
+  showFretNumbers: boolean;
+  // detection display
+  positionMode: PositionMode;
+  playRange: [number, number];
+  playingStyle: PlayingStyle;
+  showAlternatives: boolean;
+  showRecent: boolean;
+  // theory
+  keyPc: number;
+  scaleId: string;
+  customScale: number[];
+  showScale: boolean;
+  scalePattern: ScalePattern;
+  chordRootPc: number | null;
+  chordTypeId: string | null;
+  showChord: boolean;
+  // audio
+  deviceId: string;
+  a4: number;
+  bufferSize: 1024 | 2048 | 4096;
+  algorithm: PitchAlgorithm;
+  detectionMode: DetectionMode;
+  inputGainDb: number;
+  gateDb: number;
+  highPassHz: number;
+  lowPassHz: number;
+  clarityThreshold: number;
+  // midi
+  midiInputId: string;
+  midiChannelMap: number[]; // index = string index (0 = low), value = MIDI channel 1..16
+  // improvisation
+  improvEnabled: boolean;
+  progression: { rootPc: number; typeId: string }[];
+  progressionBeats: number;
+  progressionBpm: number;
+  // overlay
+  overlay: {
+    background: 'transparent' | 'dark' | 'green';
+    orientation: Orientation;
+    width: number;
+    height: number;
+    textScale: number;
+    showFretNumbers: boolean;
+    showScale: boolean;
+  };
+  page: Page;
+}
+
+export const DEFAULT_COLORS: NoteColors = {
+  live: '#2bf08a',
+  root: '#e3344e',
+  chord: '#2e6bff',
+  scale: '#f4f4f5',
+  target: '#ffd43b',
+  outside: '#ff8a1f',
+  recent: '#a86bff',
+};
+
+export const DEFAULT_SETTINGS: Settings = {
+  tuningId: 'standard',
+  tuning: STANDARD.strings,
+  capo: 0,
+  fretCount: 22,
+  orientation: 'horizontal',
+  leftHanded: false,
+  zoom: 1,
+  markerScale: 1,
+  labelMode: 'name',
+  spacing: 'realistic',
+  viewRange: [0, 22],
+  theme: 'rosewood',
+  colors: DEFAULT_COLORS,
+  showFretNumbers: true,
+  positionMode: 'smart',
+  playRange: [5, 9],
+  playingStyle: 'balanced',
+  showAlternatives: true,
+  showRecent: true,
+  keyPc: 9,
+  scaleId: 'minor-pentatonic',
+  customScale: [0, 3, 5, 7, 10],
+  showScale: true,
+  scalePattern: 'full',
+  chordRootPc: null,
+  chordTypeId: null,
+  showChord: false,
+  deviceId: '',
+  a4: 440,
+  bufferSize: 2048,
+  algorithm: 'mpm',
+  detectionMode: 'mono',
+  inputGainDb: 0,
+  gateDb: -52,
+  highPassHz: 60,
+  lowPassHz: 5000,
+  clarityThreshold: 0.85,
+  midiInputId: '',
+  midiChannelMap: [6, 5, 4, 3, 2, 1],
+  improvEnabled: false,
+  progression: [
+    { rootPc: 9, typeId: 'm7' },
+    { rootPc: 2, typeId: 'm7' },
+    { rootPc: 4, typeId: '7' },
+    { rootPc: 9, typeId: 'm7' },
+  ],
+  progressionBeats: 4,
+  progressionBpm: 80,
+  overlay: { background: 'transparent', orientation: 'vertical', width: 360, height: 900, textScale: 1, showFretNumbers: true, showScale: true },
+  page: 'live',
+};
+
+const LS_KEY = 'fretboard-live:settings:v1';
+
+function loadSettings(): Settings {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(LS_KEY) : null;
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return { ...DEFAULT_SETTINGS, ...parsed, colors: { ...DEFAULT_COLORS, ...parsed.colors }, overlay: { ...DEFAULT_SETTINGS.overlay, ...parsed.overlay } };
+    }
+  } catch {
+    /* ignore corrupt settings */
+  }
+  return DEFAULT_SETTINGS;
+}
+
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+export const settingsStore = createStore<Settings>(loadSettings(), (s) => {
+  if (typeof localStorage === 'undefined') return;
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => localStorage.setItem(LS_KEY, JSON.stringify(s)), 250);
+});
+
+export const useSettings = <S,>(sel: (s: Settings) => S) => useStore(settingsStore, sel);
+export const setSettings = settingsStore.set;
+
+// ----------------------------------------------------------------------------
+// Live (non-persisted) state
+// ----------------------------------------------------------------------------
+
+export type Source = 'live' | 'simulation' | 'midi';
+
+export interface ActiveNote {
+  id: number;
+  midi: number;
+  freq: number;
+  cents: number;
+  confidence: number;
+  start: number; // performance.now() ms
+  source: Source;
+  /** exact string (MIDI per-string input) */
+  string?: number;
+  fret?: number;
+  /** smart estimate */
+  estimate?: { string: number; fret: number; probability: number; alternatives: { string: number; fret: number; probability: number }[] };
+}
+
+export interface ReleasedNote extends ActiveNote {
+  end: number; // performance.now() ms
+}
+
+export interface HistoryItem {
+  id: number;
+  midi: number;
+  name: string;
+  start: number;
+  duration: number;
+  source: Source;
+  string?: number;
+  fret?: number;
+  estimated: boolean;
+  articulation?: string;
+}
+
+export interface Diagnostics {
+  rms: number;
+  peak: number;
+  clipping: boolean;
+  gateOpen: boolean;
+  rawFreq: number;
+  clarity: number;
+  octaveCorrected: boolean;
+  procMs: number;
+  polyMs: number;
+  sampleRate: number;
+  bufferSize: number;
+  hop: number;
+  baseLatencyMs: number;
+  windowLatencyMs: number;
+  /** pipeline delay from the end of the analysed audio to the UI, measured */
+  pipelineMs: number;
+  /** onset → detection measured with the built-in test-tone generator */
+  measuredDetectMs: number | null;
+  framesPerSec: number;
+}
+
+export type PermissionState = 'unknown' | 'prompt' | 'granted' | 'denied' | 'unsupported' | 'insecure';
+
+export interface LiveState {
+  listening: boolean;
+  source: Source;
+  status: string;
+  error: string | null;
+  permission: PermissionState;
+  devices: MediaDeviceInfo[];
+  activeNotes: ActiveNote[];
+  released: ReleasedNote[];
+  history: HistoryItem[];
+  tracker: TrackerState;
+  technique: TechniqueState | null;
+  polyNotes: number[];
+  diag: Diagnostics;
+  tab: TabEvent[];
+  tabStart: number | null;
+  recording: boolean;
+  pcHistogram: number[];
+  midiAvailable: boolean;
+  midiInputs: { id: string; name: string }[];
+  midiStatus: string;
+  heat: Record<string, number>;
+  sessionStart: number | null;
+  noteDurationMs: number;
+}
+
+export const EMPTY_DIAG: Diagnostics = {
+  rms: 0, peak: 0, clipping: false, gateOpen: false, rawFreq: 0, clarity: 0, octaveCorrected: false, procMs: 0, polyMs: 0,
+  sampleRate: 0, bufferSize: 0, hop: 0, baseLatencyMs: 0, windowLatencyMs: 0, pipelineMs: 0, measuredDetectMs: null, framesPerSec: 0,
+};
+
+export const liveStore = createStore<LiveState>({
+  listening: false,
+  source: 'live',
+  status: 'Idle',
+  error: null,
+  permission: 'unknown',
+  devices: [],
+  activeNotes: [],
+  released: [],
+  history: [],
+  tracker: NoteTracker.emptyState(),
+  technique: null,
+  polyNotes: [],
+  diag: EMPTY_DIAG,
+  tab: [],
+  tabStart: null,
+  recording: true,
+  pcHistogram: Array(12).fill(0),
+  midiAvailable: false,
+  midiInputs: [],
+  midiStatus: 'Not connected',
+  heat: {},
+  sessionStart: null,
+  noteDurationMs: 0,
+});
+
+export const useLive = <S,>(sel: (s: LiveState) => S) => useStore(liveStore, sel);

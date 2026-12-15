@@ -1,0 +1,43 @@
+import { TopNav } from './components/TopNav';
+import { useSettings } from './store/AppStore';
+import { LivePage } from './pages/LivePage';
+import { ScaleExplorer } from './pages/ScaleExplorer';
+import { ChordExplorer } from './pages/ChordExplorer';
+import { CirclePage } from './pages/CirclePage';
+import { PracticeDashboard } from './components/PracticeDashboard';
+import { HistoryPage } from './pages/HistoryPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { useLive, liveStore, settingsStore } from './store/AppStore';
+import { controller } from './store/LiveController';
+
+// Read-only debugging / automated-test handle, enabled with ?debug in the URL.
+if (new URLSearchParams(location.search).has('debug')) {
+  (window as unknown as Record<string, unknown>).fretboardLive = { controller, liveStore, settingsStore };
+}
+
+export default function App() {
+  const page = useSettings((s) => s.page);
+  const sim = useLive((l) => l.listening && l.source === 'simulation');
+  return (
+    <div className="min-h-full">
+      <TopNav />
+      {sim && (
+        <div className="border-b border-violet-400/20 bg-violet-500/10 px-4 py-1 text-center text-xs text-violet-200" data-testid="sim-banner">
+          SIMULATION MODE — notes come from built-in test tones, not your instrument.
+        </div>
+      )}
+      <main className="mx-auto max-w-[1800px] p-3 sm:p-4">
+        {page === 'live' && <LivePage />}
+        {page === 'scales' && <ScaleExplorer />}
+        {page === 'chords' && <ChordExplorer />}
+        {page === 'circle' && <CirclePage />}
+        {page === 'practice' && <PracticeDashboard />}
+        {page === 'history' && <HistoryPage />}
+        {page === 'settings' && <SettingsPage />}
+      </main>
+      <footer className="px-4 pb-6 text-center text-[11px] text-zinc-600">
+        Fretboard Live · all audio processed locally · positions derived from audio are estimates unless confirmed by a per-string MIDI guitar.
+      </footer>
+    </div>
+  );
+}

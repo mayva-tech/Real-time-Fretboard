@@ -1,0 +1,17 @@
+---
+description: Rules for the real-time audio / DSP code
+globs: src/audio/**,src/workers/**,public/worklets/**
+alwaysApply: false
+---
+# Audio engine rules
+
+- Signal path: source (mic OR simulation bus) → input gain → high-pass → low-pass → AudioWorklet → MessagePort → PitchWorker → main thread `LiveController`. Raw samples must never pass through the UI thread.
+- NEVER connect the microphone to `ctx.destination` (feedback). The worklet is pulled through a muted sink (`sink.gain.value = 0`). An architecture test enforces this.
+- getUserMedia must keep `echoCancellation`, `autoGainControl`, `noiseSuppression` = false.
+- Exactly one microphone stream at a time. `AudioEngine.stop()` must stop every track, disconnect nodes, terminate the worker and close the AudioContext.
+- Do not detect pitch from the loudest FFT bin. Monophonic detection is MPM (default) or YIN in time domain, followed by `correctOctave()`.
+- Keep `AudioProcessor` pure and runnable in Node, because unit tests feed it generated signals. Don't put DOM or Web Audio APIs in it.
+- Defaults: MPM, bufferSize 2048, hop 512. YIN at 1024 cannot resolve low E (documented, and covered by a test).
+- `NoteTracker` handles onset (RMS attack against the envelope OR against the recent minimum), release, median filtering, bend versus legato. If you change it, run `src/tests/tracker.test.ts`. The "picked while previous note still rings" and "re-picked same note" cases are easy to break.
+- Latency target: under 100 ms pluck → UI. Measure it (Simulation + diagnostics panel, or e2e) instead of claiming it.
+- Polyphonic detection is EXPERIMENTAL (harmonic summation, ~170 ms window). Keep the label. Spotify Basic Pitch can be plugged in behind `PolyphonicDetector.detect()`.

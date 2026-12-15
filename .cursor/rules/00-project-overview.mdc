@@ -1,0 +1,32 @@
+---
+description: Fretboard Live — what the app is, stack, and where things live
+alwaysApply: true
+---
+# Fretboard Live — project overview
+
+Real-time guitar fretboard visualiser. The browser listens to a guitar (mic / USB interface / MIDI guitar), detects notes locally and lights them up on an SVG fretboard (horizontal or vertical, like a YouTube lesson overlay).
+
+## Stack
+- Vite 8, React 19, TypeScript 7 (strict-ish: noUnusedLocals/Parameters, verbatimModuleSyntax, erasableSyntaxOnly), Tailwind CSS 4 (`@import "tailwindcss"` + `@theme` in `src/index.css`).
+- Audio: Web Audio API + AudioWorklet (`public/worklets/capture-processor.js`, plain JS) → MessagePort → Web Worker (`src/workers/PitchWorker.ts`).
+- Pitch: `pitchy` (McLeod / MPM, default) and our own YIN in `src/audio/PitchDetector.ts`.
+- Theory: `tonal`. Storage: `idb` (IndexedDB) + localStorage for settings. Icons: `lucide-react`.
+- Tests: Vitest (`src/tests/**/*.test.ts`, node env) and `e2e/acceptance.e2e.mjs` (playwright-core driving system Chrome with a generated guitar WAV as the fake microphone).
+
+## Layout (keep the separation between audio, guitar logic, theory and rendering)
+- `src/audio/` — AudioEngine (graph, lifecycle), AudioInputManager (getUserMedia, devices, error text), AudioProcessor (per-hop pipeline used by the worker AND tests), PitchDetector, PolyphonicDetector (EXPERIMENTAL), NoiseGate, NoteTracker, ToneGenerator (simulation only), Calibration.
+- `src/guitar/` — FretboardMapper (pitch → positions), FretboardModel (`computeMarkers`, orientation-agnostic), PositionEstimator (smart mode), TuningManager, TechniqueDetector, TablatureGenerator.
+- `src/theory/` — NoteUtils, ScaleEngine, ChordEngine, KeyDetector, CircleOfFifths, ImprovisationEngine. Pure functions, no React, no DOM.
+- `src/midi/` — MidiEngine (Web MIDI), MidiChannelMapper.
+- `src/store/` — AppStore (persisted `settingsStore` + non-persisted `liveStore`), LiveController (main-thread brain), OverlayBridge (BroadcastChannel), improvStore.
+- `src/components/`, `src/pages/`, `src/hooks/`, `src/practice/`, `src/utils/` (FrequencyUtils, FFT).
+
+## Commands
+- `npm run dev` → http://localhost:5173 (mic needs localhost or HTTPS)
+- `npm test` → Vitest (147 tests at handoff, all passing)
+- `npm run build` → `tsc -b` (app + tests) then `vite build`. Must stay error-free.
+- `npm run test:e2e` → 20 real-browser checks (needs python3 + Chrome; `CHROME_PATH` env to override).
+
+## Debug
+- `?debug` exposes `window.fretboardLive = { controller, liveStore, settingsStore }`.
+- `?overlay=1[&bg=transparent|dark|green&orientation=vertical|horizontal&from=5&to=17]` renders the OBS overlay.

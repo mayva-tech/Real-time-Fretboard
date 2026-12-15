@@ -1,0 +1,171 @@
+import { useState } from 'react';
+import { ExternalLink, RotateCcw } from 'lucide-react';
+import { Badge, Button, Field, Panel, Segmented, Select, Slider, Toggle } from '../components/ui';
+import { DEFAULT_COLORS, DEFAULT_SETTINGS, setSettings, useLive, useSettings, type NoteColors } from '../store/AppStore';
+import { TUNINGS, describeTuning, matchPreset } from '../guitar/TuningManager';
+import { midiToNoteName } from '../utils/FrequencyUtils';
+import { controller } from '../store/LiveController';
+import { compatibility } from '../audio/AudioInputManager';
+import { calibrateNoiseFloor } from '../audio/Calibration';
+import { openOverlayWindow } from '../components/FretboardToolbar';
+
+const NOTE_RANGE = Array.from({ length: 49 }, (_, i) => 28 + i); // E1..E5
+
+export function SettingsPage() {
+  const s = useSettings((x) => x);
+  const midiStatus = useLive((l) => l.midiStatus);
+  const midiInputs = useLive((l) => l.midiInputs);
+  const listening = useLive((l) => l.listening);
+  const [cal, setCal] = useState<string | null>(null);
+  const compat = compatibility();
+  const preset = matchPreset(s.tuning);
+  const colorKeys: [keyof NoteColors, string][] = [
+    ['live', 'Currently played'], ['root', 'Root notes'], ['chord', 'Chord tones'], ['scale', 'Scale notes (outline)'],
+    ['target', 'Target notes'], ['outside', 'Outside the scale'], ['recent', 'Recently played'],
+  ];
+  const overlayUrl = `${location.origin}${location.pathname}?overlay=1`;
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+      <Panel title="Tuning & capo" testId="settings-tuning">
+        <div className="grid gap-3">
+          <Field label="Preset">
+            <Select ariaLabel="Tuning preset" testId="tuning-select" value={preset?.id ?? 'custom'} onChange={(id) => { const t = TUNINGS.find((x) => x.id === id); if (t) setSettings({ tuningId: t.id, tuning: t.strings }); }}
+              options={[...TUNINGS.map((t) => ({ value: t.id, label: `${t.name} — ${describeTuning(t.strings)}` })), { value: 'custom', label: 'Custom' }]} />
+          </Field>
+          <div className="grid grid-cols-6 gap-1">
+            {s.tuning.map((m, i) => (
+              <label key={i} className="flex flex-col items-center gap-0.5 text-[10px] text-zinc-500">
+                Str {s.tuning.length - i}
+                <select aria-label={`String ${s.tuning.length - i} tuning`} className="w-full rounded bg-ink-800 px-0.5 py-1 text-xs text-zinc-100" value={m}
+                  onChange={(e) => setSettings({ tuningId: 'custom', tuning: s.tuning.map((x, j) => (j === i ? +e.target.value : x)) })}>
+                  {NOTE_RANGE.map((n) => <option key={n} value={n}>{midiToNoteName(n)}</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
+          <Field label="Capo" hint={s.capo ? `fret ${s.capo}` : 'none'}>
+            <Slider ariaLabel="Capo" value={s.capo} min={0} max={12} onChange={(v) => setSettings({ capo: v })} />
+          </Field>
+          <Field label="Reference pitch (A4)" hint={`${s.a4} Hz`}>
+            <div className="flex items-center gap-2">
+              <Segmented size="sm" value={[432, 440, 442].includes(s.a4) ? s.a4 : 0} onChange={(v) => v && setSettings({ a4: v })} options={[{ value: 432, label: '432' }, { value: 440, label: '440' }, { value: 442, label: '442' }, { value: 0, label: 'Custom' }]} />
+              <input type="number" aria-label="Custom reference frequency" min={400} max={480} step={0.1} value={s.a4} onChange={(e) => setSettings({ a4: Math.min(480, Math.max(400, +e.target.value || 440)) })} className="w-20 rounded bg-ink-900 px-1.5 py-1 text-sm" />
+            </div>
+          </Field>
+        </div>
+      </Panel>
+
+      <Panel title="Audio engine" testId="settings-audio">
+        <div className="grid gap-3">
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Pitch algorithm">
+              <Select ariaLabel="Pitch algorithm" value={s.algorithm} onChange={(v) => setSettings({ algorithm: v })} options={[{ value: 'mpm', label: 'McLeod (Pitchy) — default' }, { value: 'yin', label: 'YIN' }]} />
+            </Field>
+            <Field label="Buffer size">
+              <Select ariaLabel="Buffer size" value={s.bufferSize} onChange={(v) => setSettings({ bufferSize: v })} options={[
+                { value: 1024, label: '1024 — fastest (≥ ~110 Hz reliable)' }, { value: 2048, label: '2048 — balanced (default)' }, { value: 4096, label: '4096 — most stable' }]} />
+            </Field>
+          </div>
+          <Field label="High-pass filter" hint={`${s.highPassHz} Hz`}><Slider ariaLabel="High-pass" value={s.highPassHz} min={20} max={120} onChange={(v) => setSettings({ highPassHz: v })} /></Field>
+          <Field label="Low-pass filter" hint={`${s.lowPassHz} Hz`}><Slider ariaLabel="Low-pass" value={s.lowPassHz} min={1500} max={12000} step={100} onChange={(v) => setSettings({ lowPassHz: v })} /></Field>
+          <Field label="Pitch clarity threshold" hint={s.clarityThreshold.toFixed(2)}><Slider ariaLabel="Clarity threshold" value={s.clarityThreshold} min={0.6} max={0.98} step={0.01} onChange={(v) => setSettings({ clarityThreshold: v })} /></Field>
+          <Field label="Noise gate" hint={`${s.gateDb} dB`}><Slider ariaLabel="Gate" value={s.gateDb} min={-80} max={-20} onChange={(v) => setSettings({ gateDb: v })} /></Field>
+          <div className="flex items-center gap-2">
+            <Button disabled={!listening} onClick={async () => { setCal('Mute your strings… measuring for 2 s'); const r = await calibrateNoiseFloor(); setSettings({ gateDb: r.gateDb }); setCal(`Noise floor ${r.floorDb.toFixed(0)} dB → gate set to ${r.gateDb} dB`); }}>Calibrate noise gate</Button>
+            <span className="text-[11px] text-zinc-400">{cal ?? (listening ? 'Mute the strings, then calibrate.' : 'Start listening first.')}</span>
+          </div>
+          <p className="text-[11px] text-zinc-500">Buffer trade-off: 1024 samples ≈ 21 ms at 48 kHz but cannot resolve low E (82 Hz) with YIN; 2048 ≈ 43 ms handles the whole guitar range; 4096 ≈ 85 ms is the most stable for drop tunings.</p>
+          <Button variant="ghost" className="justify-self-start" onClick={() => setSettings({ algorithm: DEFAULT_SETTINGS.algorithm, bufferSize: DEFAULT_SETTINGS.bufferSize, highPassHz: DEFAULT_SETTINGS.highPassHz, lowPassHz: DEFAULT_SETTINGS.lowPassHz, clarityThreshold: DEFAULT_SETTINGS.clarityThreshold, gateDb: DEFAULT_SETTINGS.gateDb, inputGainDb: 0 })}><RotateCcw size={13} /> Reset audio defaults</Button>
+        </div>
+      </Panel>
+
+      <Panel title="Fretboard appearance">
+        <div className="grid gap-3">
+          <Field label="Wood"><Segmented size="sm" value={s.theme} onChange={(v) => setSettings({ theme: v })} options={[{ value: 'rosewood', label: 'Rosewood' }, { value: 'ebony', label: 'Ebony' }, { value: 'maple', label: 'Maple' }, { value: 'studio', label: 'Studio (video)' }]} /></Field>
+          <Field label="Fret spacing"><Segmented size="sm" value={s.spacing} onChange={(v) => setSettings({ spacing: v })} options={[{ value: 'realistic', label: 'Realistic' }, { value: 'equal', label: 'Equal (readable)' }]} /></Field>
+          <Field label="Marker size" hint={`${Math.round(s.markerScale * 100)}%`}><Slider ariaLabel="Marker size" value={s.markerScale} min={0.6} max={1.4} step={0.05} onChange={(v) => setSettings({ markerScale: v })} /></Field>
+          <Field label="Smart-position playing style">
+            <Select ariaLabel="Playing style" value={s.playingStyle} onChange={(v) => setSettings({ playingStyle: v })} options={[
+              { value: 'balanced', label: 'Balanced' }, { value: 'lead', label: 'Lead (higher positions)' }, { value: 'open-position', label: 'Open position / chords' }, { value: 'low-frets', label: 'Beginner (low frets)' }]} />
+          </Field>
+          <Toggle checked={s.showFretNumbers} onChange={(v) => setSettings({ showFretNumbers: v })} label="Fret numbers" />
+          <Toggle checked={s.showAlternatives} onChange={(v) => setSettings({ showAlternatives: v })} label="Show alternative positions (smart mode)" />
+          <Toggle checked={s.showRecent} onChange={(v) => setSettings({ showRecent: v })} label="Show recently played notes (purple)" />
+        </div>
+      </Panel>
+
+      <Panel title="Note colours" right={<Button variant="ghost" className="!py-0.5 text-xs" onClick={() => setSettings({ colors: DEFAULT_COLORS })}><RotateCcw size={12} /> Reset</Button>}>
+        <div className="grid grid-cols-2 gap-2">
+          {colorKeys.map(([k, label]) => (
+            <label key={k} className="flex items-center gap-2 text-xs text-zinc-300">
+              <input type="color" aria-label={label} value={s.colors[k]} onChange={(e) => setSettings({ colors: { ...s.colors, [k]: e.target.value } })} className="h-7 w-9 cursor-pointer rounded border-0 bg-transparent" />
+              {label}
+            </label>
+          ))}
+        </div>
+      </Panel>
+
+      <Panel title="MIDI guitar (per-string)" testId="settings-midi" right={<Badge tone={midiStatus === 'Connected' ? 'green' : 'zinc'}>{midiStatus}</Badge>}>
+        <div className="grid gap-3">
+          <div className="flex gap-2">
+            <Button onClick={() => void controller.connectMidi()}>Connect MIDI</Button>
+            <Select ariaLabel="MIDI input" value={s.midiInputId} onChange={(v) => setSettings({ midiInputId: v })} options={[{ value: '', label: 'First available input' }, ...midiInputs.map((i) => ({ value: i.id, label: i.name }))]} />
+          </div>
+          <div className="grid grid-cols-6 gap-1">
+            {s.tuning.map((_, i) => (
+              <label key={i} className="flex flex-col items-center gap-0.5 text-[10px] text-zinc-500">
+                Str {s.tuning.length - i}
+                <select aria-label={`MIDI channel for string ${s.tuning.length - i}`} className="w-full rounded bg-ink-800 px-0.5 py-1 text-xs text-zinc-100" value={s.midiChannelMap[i]}
+                  onChange={(e) => setSettings({ midiChannelMap: s.midiChannelMap.map((c, j) => (j === i ? +e.target.value : c)) })}>
+                  {Array.from({ length: 16 }, (_, c) => <option key={c} value={c + 1}>ch {c + 1}</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
+          <p className="text-[11px] text-zinc-500">Set your converter to per-string (mono) mode. Default: string 1 → channel 1 … string 6 → channel 6. Note On/Off, velocity and pitch bend are supported. Select “MIDI · per-string” detection on the Live page.</p>
+        </div>
+      </Panel>
+
+      <Panel title="YouTube / OBS overlay" testId="settings-overlay">
+        <div className="grid gap-3">
+          <Field label="Background"><Segmented size="sm" value={s.overlay.background} onChange={(v) => setSettings({ overlay: { ...s.overlay, background: v } })} options={[{ value: 'transparent', label: 'Transparent' }, { value: 'dark', label: 'Dark' }, { value: 'green', label: 'Green screen' }]} /></Field>
+          <Field label="Orientation"><Segmented size="sm" value={s.overlay.orientation} onChange={(v) => setSettings({ overlay: { ...s.overlay, orientation: v } })} options={[{ value: 'vertical', label: 'Vertical' }, { value: 'horizontal', label: 'Horizontal' }]} /></Field>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Width" hint={`${s.overlay.width}px`}><Slider ariaLabel="Overlay width" value={s.overlay.width} min={200} max={1920} step={10} onChange={(v) => setSettings({ overlay: { ...s.overlay, width: v } })} /></Field>
+            <Field label="Height" hint={`${s.overlay.height}px`}><Slider ariaLabel="Overlay height" value={s.overlay.height} min={150} max={1080} step={10} onChange={(v) => setSettings({ overlay: { ...s.overlay, height: v } })} /></Field>
+          </div>
+          <Field label="Text size" hint={`${Math.round(s.overlay.textScale * 100)}%`}><Slider ariaLabel="Overlay text size" value={s.overlay.textScale} min={0.6} max={1.6} step={0.05} onChange={(v) => setSettings({ overlay: { ...s.overlay, textScale: v } })} /></Field>
+          <Toggle checked={s.overlay.showFretNumbers} onChange={(v) => setSettings({ overlay: { ...s.overlay, showFretNumbers: v } })} label="Fret numbers" />
+          <Toggle checked={s.overlay.showScale} onChange={(v) => setSettings({ overlay: { ...s.overlay, showScale: v } })} label="Show scale / chord background" />
+          <p className="text-[11px] leading-relaxed text-zinc-500">
+            The overlay mirrors the main app’s visible fret range, tuning, colours and live notes. It never opens the microphone.
+          </p>
+          <ol className="list-decimal space-y-1 pl-4 text-[11px] leading-relaxed text-zinc-400">
+            <li><b className="text-zinc-200">Recommended:</b> click “Open overlay window”, choose <i>Green screen</i> (or <i>Dark</i>), then in OBS add a <b>Window Capture</b> of that window and apply a Chroma Key filter.</li>
+            <li><b className="text-zinc-200">Browser Source:</b> notes travel over BroadcastChannel, which only connects pages in the <i>same</i> browser. An OBS Browser Source runs inside OBS’s own browser, so it only receives notes if Fretboard Live itself also runs inside OBS (e.g. as a Custom Browser Dock) — this depends on your OBS setup.</li>
+          </ol>
+          <code className="break-all rounded bg-ink-950 px-2 py-1 text-[11px] text-emerald-300">{overlayUrl}</code>
+          <p className="text-[11px] text-zinc-500">URL options: <code>&amp;bg=green|dark|transparent</code>, <code>&amp;orientation=vertical|horizontal</code>, <code>&amp;from=5&amp;to=17</code>.</p>
+          <Button className="justify-self-start" onClick={() => { (window as unknown as { __fbOverlaySize: [number, number] }).__fbOverlaySize = [s.overlay.width, s.overlay.height]; openOverlayWindow(); }}><ExternalLink size={14} /> Open overlay window</Button>
+        </div>
+      </Panel>
+
+      <Panel title="Browser compatibility">
+        <ul className="grid gap-1 text-xs">
+          {([
+            ['Secure context (HTTPS/localhost)', compat.secureContext],
+            ['Microphone (getUserMedia)', compat.getUserMedia],
+            ['AudioWorklet', compat.audioWorklet],
+            ['Web MIDI', compat.webMidi],
+            ['BroadcastChannel (overlay)', compat.broadcastChannel],
+            ['IndexedDB (history)', compat.indexedDb],
+          ] as [string, boolean][]).map(([k, v]) => (
+            <li key={k} className="flex justify-between"><span className="text-zinc-400">{k}</span><Badge tone={v ? 'green' : 'red'}>{v ? 'available' : 'missing'}</Badge></li>
+          ))}
+        </ul>
+        <p className="mt-2 text-[11px] text-zinc-500">Privacy: all processing is local. Nothing is recorded or uploaded; practice statistics stay in this browser.</p>
+      </Panel>
+    </div>
+  );
+}

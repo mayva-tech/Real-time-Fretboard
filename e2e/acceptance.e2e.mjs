@@ -1,0 +1,206 @@
+/**
+ * Real-browser acceptance tests (Chrome + Playwright).
+ * A generated guitar recording is fed in as Chrome's *fake microphone*, so the real
+ * getUserMedia → AudioWorklet → Worker → UI path is exercised — no simulation.
+ *
+ *   npm run build && npm run test:e2e
+ *
+ * Env: CHROME_PATH (default /usr/bin/google-chrome), PLAYWRIGHT_MODULE (path to playwright).
+ */
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = join(here, '..');
+const pw = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright-core');
+const { chromium } = pw;
+const CHROME = process.env.CHROME_PATH ?? '/usr/bin/google-chrome';
+const PORT = 4179;
+const URL = `http://localhost:${PORT}/`;
+
+const tmp = mkdtempSync(join(tmpdir(), 'fbl-'));
+const wav = join(tmp, 'guitar.wav');
+execFileSync('python3', [join(here, 'make-test-wav.py'), wav], { stdio: 'inherit' });
+
+const server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'preview', '--port', String(PORT), '--strictPort', '--bypass-lock'], { cwd: root, stdio: 'ignore' });
+for (let i = 0; i < 50; i++) {
+  if (await fetch(URL).then((r) => r.ok).catch(() => false)) break;
+  await new Promise((r) => setTimeout(r, 200));
+}
+
+const results = [];
+const check = (name, ok, detail = '') => {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`);
+};
+
+const browser = await chromium.launch({
+  executablePath: CHROME,
+  args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${wav}`, '--autoplay-policy=no-user-gesture-required'],
+});
+
+try {
+  const ctx = await browser.newContext({ viewport: { width: 1500, height: 950 } });
+  // Count microphone requests in every page of this context.
+  await ctx.addInitScript(() => {
+    window.__gumCalls = 0;
+    const orig = navigator.mediaDevices?.getUserMedia?.bind(navigator.mediaDevices);
+    if (orig) navigator.mediaDevices.getUserMedia = (c) => { window.__gumCalls++; return orig(c); };
+  });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(URL + '?debug');
+  await page.waitForFunction(() => window.fretboardLive);
+
+  // Overlay window opened before listening starts
+  const overlay = await ctx.newPage();
+  await overlay.goto(URL + '?overlay=1&bg=dark');
+  await page.bringToFront();
+
+  // Record every note-on the app produces
+  await page.evaluate(() => {
+    window.__notes = [];
+    window.fretboardLive.controller.subscribe((e) => { if (e.type === 'on') window.__notes.push({ midi: e.midi, source: e.source, t: performance.now() }); });
+    window.__freqs = {};
+    window.fretboardLive.controller.subscribePitch((t, f, c, m) => { (window.__freqs[m] ??= []).push(f); });
+  });
+  await page.click('[data-testid=start-listening]');
+  await page.waitForFunction(() => window.fretboardLive.liveStore.get().listening, null, { timeout: 5000 });
+  check('Start Listening opens the (fake) microphone', await page.evaluate(() => window.fretboardLive.controller.micActive));
+
+  // Overlay must mirror live notes without its own microphone
+  let overlaySaw = false;
+  for (let i = 0; i < 60 && !overlaySaw; i++) {
+    await overlay.waitForTimeout(100);
+    overlaySaw = (await overlay.locator('[data-testid=live-marker]').count()) > 0;
+  }
+  const overlayGum = await overlay.evaluate(() => window.__gumCalls);
+  check('Overlay receives live note events (acceptance 12)', overlaySaw);
+  check('Overlay never requested the microphone (acceptance 12)', overlayGum === 0, `getUserMedia calls in overlay: ${overlayGum}`);
+  await page.bringToFront();
+
+  // Let the whole recording (≈ 11.6 s) play once more from wherever it is
+  await page.waitForTimeout(12500);
+  const notes = await page.evaluate(() => window.__notes);
+  const freqs = await page.evaluate(() => window.__freqs);
+  const seen = new Set(notes.map((n) => n.midi));
+  const median = (a) => (a?.length ? [...a].sort((x, y) => x - y)[a.length >> 1] : 0);
+  const cents = (f, ref) => 1200 * Math.log2(f / ref);
+  for (const [label, m, hz] of [['1: open low E → E2 ≈ 82.41 Hz', 40, 82.41], ['2: open A → A2 ≈ 110 Hz', 45, 110], ['3: open high E → E4 ≈ 329.63 Hz', 64, 329.63], ['4: high E fret 12 → E5 ≈ 659.26 Hz', 76, 659.26]]) {
+    const f = median(freqs[m]);
+    check(`Acceptance ${label}`, seen.has(m) && Math.abs(cents(f, hz)) < 15, f ? `median ${f.toFixed(2)} Hz (${cents(f, hz).toFixed(1)} ¢)` : 'not detected');
+  }
+  const unexpected = notes.filter((n) => ![40, 45, 64, 76, 57].includes(n.midi));
+  check('No spurious notes in live mode', unexpected.length <= 1, `${notes.length} note-ons, unexpected: ${unexpected.map((n) => n.midi).join(',') || 'none'}`);
+  check('All live notes are tagged as live audio (acceptance 13)', notes.every((n) => n.source === 'live'));
+
+  // A3 in exact mode lights all four A3 positions
+  await page.selectOption('[data-testid=position-mode]', 'exact');
+  let a3cells = [];
+  for (let i = 0; i < 140; i++) {
+    a3cells = await page.$$eval('[data-testid=fretboard] [data-testid=live-marker][data-midi="57"]', (els) => els.map((e) => `${e.dataset.string}:${e.dataset.fret}`));
+    if (a3cells.length) break;
+    await page.waitForTimeout(100);
+  }
+  check('Acceptance 5: A3 lights every A3 position (exact mode)', ['0:17', '1:12', '2:7', '3:2'].every((c) => a3cells.includes(c)), a3cells.join(' '));
+  await page.screenshot({ path: join(tmp, 'live-a3.png') });
+
+  // Silence between notes clears the markers (muting)
+  let cleared = false;
+  for (let i = 0; i < 40 && !cleared; i++) {
+    await page.waitForTimeout(100);
+    cleared = (await page.locator('[data-testid=fretboard] [data-testid=live-marker]').count()) === 0;
+  }
+  check('Acceptance 8: silence removes the live indicators', cleared);
+
+  // Live mode refuses simulated input
+  await page.click('[data-testid="cell-1-3"]').catch(() => {});
+  await page.waitForTimeout(300);
+  check('Acceptance 13: clicking the neck in live mode injects nothing', (await page.evaluate(() => window.__notes.filter((n) => n.source !== 'live').length)) === 0);
+
+  // Stop releases the microphone
+  await page.click('[data-testid=stop-listening]');
+  await page.waitForTimeout(400);
+  const after = await page.evaluate(() => ({ mic: window.fretboardLive.controller.micActive, listening: window.fretboardLive.liveStore.get().listening }));
+  check('Acceptance 11: Stop Listening releases the microphone', !after.mic && !after.listening);
+
+  // Simulation mode: clearly labelled, separate source
+  await page.click('[data-testid=start-sim]');
+  await page.waitForSelector('[data-testid=sim-banner]');
+  await page.click('[data-testid="sim-A2"]');
+  await page.waitForTimeout(500);
+  const simNote = await page.evaluate(() => window.__notes.filter((n) => n.source === 'simulation').map((n) => n.midi));
+  check('Simulation mode is labelled and its notes are tagged as simulation', simNote.includes(45), `sim notes: ${simNote.join(',')}`);
+  check('Simulation never opens the microphone', !(await page.evaluate(() => window.fretboardLive.controller.micActive)));
+  await page.click('[data-testid=stop-sim]');
+
+  // Vertical == horizontal information
+  await page.evaluate(() => window.fretboardLive.settingsStore.set({ positionMode: 'exact' }));
+  await page.click('[data-testid=start-sim]');
+  await page.waitForTimeout(400);
+  await page.click('[data-testid="sim-G3"]');
+  await page.waitForTimeout(250);
+  const grab = () => page.$$eval('[data-testid=fretboard] [data-testid=live-marker]', (els) => els.map((e) => `${e.dataset.string}:${e.dataset.fret}:${e.dataset.midi}`).sort().join(' '));
+  const h = await grab();
+  await page.click('[data-testid=orientation] [data-value=vertical]');
+  await page.waitForTimeout(100);
+  const v = await grab();
+  check('Acceptance 10: horizontal and vertical show identical notes', h.length > 0 && h === v, `H[${h}] V[${v}]`);
+  await page.click('[data-testid=orientation] [data-value=horizontal]');
+  await page.click('[data-testid=stop-sim]');
+
+  // Measured latency with the built-in test tone
+  await page.click('[data-testid=start-sim]');
+  await page.waitForTimeout(500);
+  // first note after start-up includes worker/JIT warm-up — report it, but measure steady state
+  await page.click('[data-testid="sim-B3"]');
+  await page.waitForTimeout(900);
+  const warm = await page.evaluate(() => window.fretboardLive.liveStore.get().diag.measuredDetectMs);
+  console.log(`      (first note after engine start: ${warm?.toFixed(0)} ms — includes worker warm-up)`);
+  const lat = [];
+  for (const n of ['A2', 'E4', 'D3', 'G3', 'E2']) {
+    await page.click(`[data-testid="sim-${n}"]`);
+    await page.waitForTimeout(900);
+    lat.push(await page.evaluate(() => window.fretboardLive.liveStore.get().diag.measuredDetectMs));
+  }
+  check('Measured detection latency (test tone → UI) below 100 ms', lat.every((x) => x !== null && x < 100), lat.map((x) => `${x?.toFixed(0)} ms`).join(', '));
+  await page.click('[data-testid=stop-sim]');
+
+  // Practice session is analysed and stored locally (IndexedDB)
+  await page.click('[data-testid=nav-practice]');
+  await page.click('[data-testid=start-sim]');
+  await page.waitForTimeout(400);
+  await page.click('[data-testid=practice-start]');
+  await page.evaluate(() => window.fretboardLive.controller.tone?.sequence([57, 60, 62, 64, 67], 160));
+  await page.waitForTimeout(2600);
+  await page.click('[data-testid=practice-stop]');
+  await page.waitForTimeout(400);
+  const statsText = await page.textContent('[data-testid=practice-stats]');
+  await page.click('[data-testid=nav-history]');
+  await page.waitForTimeout(600);
+  const histText = await page.textContent('[data-testid=history]');
+  check('Practice statistics recorded and saved to IndexedDB history', /Notes detected\s*5/i.test(statsText ?? '') && /Sessions\s*1/.test(histText ?? ''), (statsText ?? '').replace(/\s+/g, ' ').slice(0, 120));
+  await page.click('[data-testid=nav-live]');
+  await page.click('[data-testid=stop-sim]');
+
+  // Mobile layout
+  const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await mobile.goto(URL);
+  await mobile.waitForTimeout(500);
+  const overflow = await mobile.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  check('Acceptance 15: mobile layout has no horizontal page overflow', overflow <= 1, `overflow ${overflow}px`);
+  await mobile.screenshot({ path: join(tmp, 'mobile.png'), fullPage: false });
+
+  check('No uncaught page errors', errors.length === 0, errors.join(' | '));
+  console.log(`\nScreenshots in ${tmp}`);
+} finally {
+  await browser.close();
+  server.kill();
+}
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} browser checks passed`);
+process.exit(failed.length ? 1 : 0);

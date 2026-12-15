@@ -1,0 +1,89 @@
+import { useMemo, useState } from 'react';
+import { Download, Pause, Play, Circle, Trash2 } from 'lucide-react';
+import { liveStore, useLive, useSettings } from '../store/AppStore';
+import { toAsciiTab, toJson, toMidiFile, type TabEvent } from '../guitar/TablatureGenerator';
+import { positionsForMidi } from '../guitar/FretboardMapper';
+import { controller } from '../store/LiveController';
+import { Badge, Button, Panel } from './ui';
+
+function download(name: string, data: BlobPart, type: string) {
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function TabView() {
+  const tab = useLive((l) => l.tab);
+  const recording = useLive((l) => l.recording);
+  const s = useSettings((x) => x);
+  const [tempo, setTempo] = useState(90);
+  const [sel, setSel] = useState<number | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const ascii = useMemo(() => toAsciiTab(tab, s.tuning, { tempo }), [tab, s.tuning, tempo]);
+  const selected = tab.find((t) => t.id === sel) ?? null;
+  const alts = selected ? positionsForMidi(selected.midi, s) : [];
+
+  const update = (id: number, patch: Partial<TabEvent>) => liveStore.set((l) => ({ tab: l.tab.map((t) => (t.id === id ? { ...t, ...patch } : t)) }));
+  const play = async () => {
+    if (!tab.length) return;
+    // playback uses the simulation synth (to speakers); never while the microphone is live
+    if (liveStore.get().listening && liveStore.get().source === 'live') return;
+    setPlaying(true);
+    await controller.start('simulation');
+    const t0 = tab[0].start;
+    tab.forEach((e) => setTimeout(() => controller.tone?.pluck(e.midi, { a4: s.a4, duration: Math.max(0.25, e.duration || 0.4) }), (e.start - t0) * 1000));
+    setTimeout(() => setPlaying(false), (tab[tab.length - 1].start - t0) * 1000 + 800);
+  };
+  const confirmed = tab.length > 0 && tab.every((t) => t.confirmed || t.edited);
+
+  return (
+    <Panel
+      title="Live tablature (experimental)"
+      testId="tab-view"
+      right={<Badge tone={confirmed ? 'blue' : 'amber'}>{tab.length === 0 ? 'empty' : confirmed ? 'confirmed / edited' : 'estimated positions'}</Badge>}
+    >
+      <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+        <Button className="!py-1" onClick={() => liveStore.set({ recording: !recording })} title="Record detected notes into the tab">
+          <Circle size={12} className={recording ? 'fill-rose-500 text-rose-500' : ''} /> {recording ? 'Recording' : 'Paused'}
+        </Button>
+        <Button className="!py-1" disabled={!tab.length || playing} onClick={() => void play()}>{playing ? <Pause size={12} /> : <Play size={12} />} Play back</Button>
+        <label className="flex items-center gap-1 text-zinc-400">Tempo <input type="number" min={30} max={240} value={tempo} onChange={(e) => setTempo(+e.target.value || 90)} className="w-14 rounded bg-ink-900 px-1 py-0.5" /> BPM</label>
+        <span className="ml-auto flex gap-1">
+          <Button className="!py-1" disabled={!tab.length} onClick={() => download('fretboard-live-tab.txt', ascii, 'text/plain')}><Download size={12} />TXT</Button>
+          <Button className="!py-1" disabled={!tab.length} onClick={() => download('fretboard-live-tab.json', toJson(tab, s.tuning, tempo), 'application/json')}><Download size={12} />JSON</Button>
+          <Button className="!py-1" disabled={!tab.length} onClick={() => download('fretboard-live.mid', toMidiFile(tab, tempo, s.tuning.length) as Uint8Array<ArrayBuffer>, 'audio/midi')}><Download size={12} />MIDI</Button>
+          <Button className="!py-1" variant="ghost" disabled={!tab.length} onClick={() => liveStore.set({ tab: [], tabStart: null })}><Trash2 size={12} /></Button>
+        </span>
+      </div>
+      <pre className="scrollbar-thin max-h-52 overflow-auto rounded-lg bg-ink-950 p-3 font-mono text-[11px] leading-[1.35] text-zinc-300 ring-1 ring-white/5" data-testid="tab-ascii">{ascii}</pre>
+      {tab.length > 0 && (
+        <div className="mt-2">
+          <div className="mb-1 text-[10px] uppercase tracking-wider text-zinc-500">Note sequence — click to correct a position</div>
+          <div className="scrollbar-thin flex max-h-24 flex-wrap gap-1 overflow-auto">
+            {tab.slice(-60).map((t) => (
+              <button key={t.id} onClick={() => setSel(t.id === sel ? null : t.id)}
+                className={`rounded px-1.5 py-0.5 font-mono text-[11px] ring-1 ${t.id === sel ? 'bg-sky-500/30 ring-sky-400' : t.confirmed ? 'bg-ink-800 text-zinc-100 ring-white/20' : t.edited ? 'bg-ink-800 text-sky-200 ring-sky-400/30' : 'bg-ink-900 italic text-zinc-400 ring-white/5'}`}>
+                {s.tuning.length - t.string}/{t.fret}
+              </button>
+            ))}
+          </div>
+          {selected && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">
+              Move to:
+              {alts.map((a) => (
+                <button key={`${a.string}:${a.fret}`} onClick={() => update(selected.id, { string: a.string, fret: a.fret, edited: true })}
+                  className={`rounded px-2 py-0.5 font-mono ring-1 ${a.string === selected.string ? 'bg-emerald-500/20 ring-emerald-400/40 text-emerald-200' : 'ring-white/10 hover:bg-white/5'}`}>
+                  string {s.tuning.length - a.string}, fret {a.fret}
+                </button>
+              ))}
+            </div>
+          )}
+          <p className="mt-2 text-[11px] text-zinc-500">Italic = estimated from audio · bright = confirmed by per-string MIDI · blue = corrected by you.</p>
+        </div>
+      )}
+    </Panel>
+  );
+}
