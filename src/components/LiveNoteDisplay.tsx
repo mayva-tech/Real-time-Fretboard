@@ -82,7 +82,7 @@ export function LiveNoteDisplay() {
           value={primary ? `str ${s.tuning.length - primary.string} · fr ${primary.fret}` : positions.length ? `${positions.length} options` : '—'}
           sub={primary && primary.estimated ? `score ${Math.round(primary.probability * 100)}% (heuristic) — not confirmed` : undefined}
         />
-        <Stat label="Detection mode" value={s.detectionMode === 'mono' ? 'Single note' : s.detectionMode === 'poly' ? 'Polyphonic (exp.)' : 'MIDI'} mono={false} />
+        <Stat label="Detection mode" value={s.detectionMode === 'mono' ? 'Single note' : s.detectionMode === 'poly' ? 'Polyphonic (exp.)' : s.detectionMode === 'auto' ? 'Auto hybrid (exp.)' : 'MIDI'} mono={false} />
       </div>
 
       {positions.length > 0 && (

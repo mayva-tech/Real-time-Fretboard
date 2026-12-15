@@ -39,13 +39,30 @@ A phase is only marked ✅ when its acceptance tests pass. Numbers come from `BE
 
 Needs physical hardware to confirm (not claimed as verified): a real multi-channel USB interface, a real MIDI guitar hot-unplug, Bluetooth/USB mic disconnects on each OS.
 
-## Phase 2 — Professional audio detection engine ⏳ (next)
+## Phase 2 — Professional audio detection engine ✅ (with documented limitations)
 
-1. Fast-solo benchmark (§11): 60–200 BPM, quarter → sixteenth triplets, repeated notes, legato with **no** re-attack, string skipping, tremolo, ringing overlap, background noise. The current synthetic chromatic benchmark is too easy (F1 = 1.0 at 100 ms/note, see BENCHMARKS.md), so this comes first.
-2. Detection profiles (§10): clean electric, acoustic, lead, distorted, chords, custom — persisted in localStorage.
-3. Mono detector improvements (§9) driven by the benchmark: adaptive window, spectral octave check for distorted tones, adaptive gate, repeated-note onsets.
-4. Hybrid Auto mode (§12): the state machine already has the `auto` detection state; fusion of the fast mono path with the poly detector.
-5. ML evaluation (§13): Basic Pitch (TF.js / ONNX) offline first; integrate only with a measured gain.
+All numbers are in BENCHMARKS.md (synthetic signals only).
+
+1. ✅ **Fast-solo benchmark (§11).** `src/benchmarks/solo.bench.test.ts`: 7 200 notes. Covers 60–200 BPM, quarters to sixteenth triplets, six patterns (incl. legato with no re-attack, repeated notes, tremolo, string skipping) and clean / noisy / distorted. Measures precision, recall, F1, missed, false, duplicates, octave and pitch errors, onset median/p95/max, jitter and release latency. Baseline F1 0.694.
+2. ✅ **Single-note detection (§9).**
+   - New `OnsetDetector`: pick-attack detection from high-frequency energy.
+   - Tracker guards: stability rescue, legato jump guard, restart block, 60 ms re-pick.
+   - Sub-period rescue for mixtures.
+   - F1 0.694 → 0.815 by default. Repeated notes 0.68 → 0.96, tremolo 0.62 → 0.92.
+   - The original tracker is kept as `LEGACY_TRACKER` (Legacy profile), and it reproduces the baseline numbers.
+3. ✅ **Detection profiles (§10).** Clean electric, Acoustic, Lead / fast, Distorted, Chords, Legacy and Custom (tracker sliders). They are persisted with the other settings, and a "modified" badge appears when the audio settings differ from the profile. Lead scores the best F1 (0.832, onset median 36 ms).
+4. 🧪 **Hybrid Auto mode (§12) — EXPERIMENTAL.** `HybridFusion` uses the mono path for lines and switches to the poly set on strums or double stops.
+   - Solo F1 0.703 (Polyphonic 0.153). Chord recall 0.67 (Polyphonic 0.89).
+   - It misses some chords and double stops, so it is not the default. It gets better once Phase 4 removes false poly harmonics.
+5. ✅ **ML evaluation (§13).** Spotify Basic Pitch was run on 45 benchmark cases: F1 0.619 vs 0.824 for the V2 tracker, and real-time factor 2.23 on the CPU backend. CREPE, SwiftF0 and guitar-tab models were reviewed.
+   - **Not integrated**: no measured gain and no streaming latency.
+   - Kept as the candidate for offline file analysis (Phase 11) and a future poly backend (`PolyphonicDetector.detect()`).
+   - Reproducible via `export-ml.bench.test.ts` and `ml-score.bench.test.ts`.
+
+Not done in Phase 2 (moved on, with reasons):
+- **Spectral octave check for distorted tones.** A harmonic-profile octave lock was tried and removed: real re-picks and octave errors overlapped, and F1 fell to 0.747.
+- **Adaptive window and gate.** These were not attempted. The Lead profile covers the short-window case.
+- **String-skip regression.** Precision on string skipping fell 0.63 → 0.53, with more duplicates and octave errors when the previous string keeps ringing loudly. This is the top remaining mono problem.
 
 ## Phase 3 — Position intelligence ⏳
 Beam search / Viterbi over fretboard paths, playing-region tracking with lock, optional timbre calibration, user corrections that re-rank.
@@ -56,7 +73,9 @@ False-harmonic rejection (Drop C test still shows a spurious G3/C#6, see BENCHMA
 ## Phases 5–12 ⏳
 Performance Mode UI, display modes and themes, auto-scroll/zoom, render performance, theory assistant, backing tracks, learning mode, offline file analysis, tab editing/export, overlay heartbeat + optional WebSocket bridge, webcam, computer-vision experiments, analytics, CI (started: `.github/workflows/ci.yml`), PWA, docs.
 
-## Known limitations after Phase 1
+## Known limitations after Phase 2
+- Fast-solo F1 is 0.55 at 50–99 ms per note (≥ 12 notes/s); octave errors on pentatonic and string-skip lines remain ~100–150 per 1 200 notes.
+- Auto (hybrid) mode is experimental and below Polyphonic on chords.
 - All detection accuracy numbers are from synthetic plucks and a generated WAV. No real-guitar recordings are in the repo yet.
 - The polyphonic detector is still EXPERIMENTAL and adds false notes in some voicings.
 - Device type ("USB audio" vs "Microphone") is guessed from the device label; browsers do not expose the transport.

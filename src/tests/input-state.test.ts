@@ -81,7 +81,7 @@ describe('InputStateMachine (pure)', () => {
 
 const emptyFrame = (over: Partial<AnalysisFrame> = {}): AnalysisFrame => ({
   time: 0, rms: 0.1, peak: 0.2, clipping: false, gateOpen: true, rawFreq: 0, clarity: 0, octaveCorrected: false,
-  tracker: NoteTracker.emptyState(), events: [], procMs: 0, poly: null, polyMs: 0, windowSize: 2048, ...over,
+  tracker: NoteTracker.emptyState(), events: [], procMs: 0, poly: null, polyMs: 0, windowSize: 2048, onset: 1, fused: null, chordMode: false, ...over,
 });
 
 class FakeEngine {

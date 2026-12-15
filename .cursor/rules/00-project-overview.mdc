@@ -14,7 +14,7 @@ Real-time guitar fretboard visualiser. The browser listens to a guitar (mic / US
 - Tests: Vitest (`src/tests/**/*.test.ts`, node env) and `e2e/acceptance.e2e.mjs` (playwright-core driving system Chrome with a generated guitar WAV as the fake microphone).
 
 ## Layout (keep the separation between audio, guitar logic, theory and rendering)
-- `src/audio/` — AudioEngine (graph, lifecycle), AudioInputManager (getUserMedia, devices, error text), AudioProcessor (per-hop pipeline used by the worker AND tests), PitchDetector, PolyphonicDetector (EXPERIMENTAL), NoiseGate, NoteTracker, ToneGenerator (simulation only), Calibration.
+- `src/audio/` — AudioEngine (graph, lifecycle), AudioInputManager (getUserMedia, devices, error text), AudioProcessor (per-hop pipeline used by the worker AND tests), PitchDetector, PolyphonicDetector (EXPERIMENTAL), HybridFusion (Auto, EXPERIMENTAL), OnsetDetector, DetectionProfiles, InstrumentRange, NoiseGate, NoteTracker, ToneGenerator (simulation only), Calibration.
 - `src/guitar/` — FretboardMapper (pitch → positions), FretboardModel (`computeMarkers`, orientation-agnostic), PositionEstimator (smart mode), TuningManager, TechniqueDetector, TablatureGenerator.
 - `src/theory/` — NoteUtils, ScaleEngine, ChordEngine, KeyDetector, CircleOfFifths, ImprovisationEngine. Pure functions, no React, no DOM.
 - `src/midi/` — MidiEngine (Web MIDI), MidiChannelMapper.

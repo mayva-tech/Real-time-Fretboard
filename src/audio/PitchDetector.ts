@@ -56,6 +56,15 @@ export class PitchDetector {
       [freq, clarity] = this.yin(frame);
     }
     if (!(freq > 0) || !Number.isFinite(freq)) return { freq: 0, clarity: 0, octaveCorrected: false };
+    if (freq < minFreq) {
+      // Several strings ringing together can have a common period far below any single
+      // string (D3 + E4 + C5 ≈ 37 Hz). Rescue: the best-correlating sub-period inside the
+      // instrument range, if it is clearly periodic on its own.
+      const rescued = rescueSubPeriod(frame, sampleRate, freq, minFreq, maxFreq);
+      if (!rescued) return { freq: 0, clarity, octaveCorrected: false };
+      freq = rescued.freq;
+      clarity = Math.min(clarity, rescued.clarity);
+    }
 
     let corrected = false;
     const fixed = correctOctave(frame, sampleRate, freq, minFreq, maxFreq);
@@ -151,4 +160,18 @@ export function correctOctave(frame: Float32Array, sampleRate: number, freq: num
     if ((rT < 0.6 && r2T > 0.85) || (r2T > 0.95 && r2T > rT + 0.1)) return freq / 2;
   }
   return freq;
+}
+
+/** Best k·f (k = 2…8) inside [minFreq, maxFreq] by normalised autocorrelation, or null. */
+export function rescueSubPeriod(frame: Float32Array, sampleRate: number, freq: number, minFreq: number, maxFreq: number): { freq: number; clarity: number } | null {
+  let best: { freq: number; clarity: number } | null = null;
+  for (let k = 2; k <= 8; k++) {
+    const f = freq * k;
+    if (f < minFreq) continue;
+    if (f > maxFreq) break;
+    const r = nsdfAt(frame, sampleRate / f);
+    // prefer the lowest k that is nearly as periodic as the best (avoid octave-up picks)
+    if (!best || r > best.clarity + 0.05) best = { freq: f, clarity: r };
+  }
+  return best && best.clarity >= 0.7 ? best : null;
 }

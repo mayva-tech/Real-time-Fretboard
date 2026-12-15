@@ -67,7 +67,7 @@ export function SimulationPanel() {
           <div>
             <div className="mb-1 flex items-center gap-2 text-[10px] uppercase tracking-wider text-zinc-500">
               Chord tests
-              {mode !== 'poly' && <button className="normal-case tracking-normal text-sky-300 hover:underline" onClick={() => setSettings({ detectionMode: 'poly' })}>switch to Polyphonic mode to detect chords</button>}
+              {mode !== 'poly' && mode !== 'auto' && <button className="normal-case tracking-normal text-sky-300 hover:underline" onClick={() => setSettings({ detectionMode: 'poly' })}>switch to Polyphonic mode to detect chords</button>}
             </div>
             <div className="flex flex-wrap gap-1">
               {CHORDS.map(([name, notes]) => (
@@ -115,7 +115,7 @@ export function DiagnosticsPanel() {
       </div>
       <div className="mt-2 text-[11px] text-zinc-400">
         <div>Active notes: <span className="font-mono text-emerald-300" data-testid="diag-active">{active.map((a) => midiToNoteName(a.midi)).join(' ') || '—'}</span></div>
-        {s.detectionMode === 'poly' && <div>Polyphonic set: <span className="font-mono text-sky-300">{poly.map((m) => midiToNoteName(m)).join(' ') || '—'}</span></div>}
+        {(s.detectionMode === 'poly' || s.detectionMode === 'auto') && <div>Polyphonic set: <span className="font-mono text-sky-300">{poly.map((m) => midiToNoteName(m)).join(' ') || '—'}</span></div>}
         <div>Estimated positions: <span className="font-mono text-zinc-300">{active.map((a) => (a.estimate ? `S${6 - a.estimate.string}/F${a.estimate.fret} (score ${Math.round(a.estimate.probability * 100)}%)` : a.string !== undefined ? `S${6 - a.string}/F${a.fret} (MIDI)` : '—')).join(', ') || '—'}</span></div>
         <div className="mt-1">Recent events: <span className="font-mono text-zinc-400">{history.slice(-8).map((h) => `${h.name}${h.articulation && h.articulation !== 'picked' ? `(${h.articulation[0]})` : ''}`).join(' → ') || '—'}</span></div>
       </div>

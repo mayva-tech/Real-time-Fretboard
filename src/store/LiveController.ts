@@ -1,7 +1,9 @@
 import { AudioEngine, type EngineConfig, type EngineFault, type FrameMessage } from '../audio/AudioEngine';
 import type { NoteEvent, NoteOnEvent } from '../audio/NoteTracker';
 import type { PolyNote } from '../audio/PolyphonicDetector';
+import type { FusedNote } from '../audio/HybridFusion';
 import { rangeFor, sameRange } from '../audio/InstrumentRange';
+import { trackerFor } from '../audio/DetectionProfiles';
 import { NoteTracker } from '../audio/NoteTracker';
 import { describeMicError, listInputDevices, queryMicPermission } from '../audio/AudioInputManager';
 import { MidiEngine, type MidiNoteEvent } from '../midi/MidiEngine';
@@ -72,6 +74,7 @@ class Controller {
   private unsubscribeSettings: () => void;
   private lostDeviceId: string | null = null;
   private lastPolyPush = 0;
+  private fusedAttack = new Map<number, number>(); // midi → attack id of the active fused note
   /** factories, replaceable in tests */
   engineFactory: (cfg: EngineConfig) => AudioEngine = (cfg) => new AudioEngine(cfg);
   midiFactory: ((channelMap: number[]) => MidiPort) | null = null;
@@ -313,6 +316,7 @@ class Controller {
       deviceId: s.deviceId, bufferSize: s.bufferSize, algorithm: s.algorithm, gateDb: s.gateDb, clarityThreshold: s.clarityThreshold,
       a4: s.a4, mode: s.detectionMode === 'midi' ? 'mono' : s.detectionMode, inputGainDb: s.inputGainDb, highPassHz: s.highPassHz, lowPassHz: s.lowPassHz,
       range: rangeFor({ tuning: s.tuning, fretCount: s.fretCount, capo: s.capo, a4: s.a4 }), channel: s.inputChannel,
+      tracker: trackerFor(s.detectionProfile, s.customTracker),
     };
   }
 
@@ -351,6 +355,8 @@ class Controller {
       for (const key of Object.keys(full) as (keyof EngineConfig)[]) {
         if (key === 'range') {
           if (!sameRange(full.range!, prevFull.range!)) patch.range = full.range;
+        } else if (key === 'tracker') {
+          if (JSON.stringify(full.tracker) !== JSON.stringify(prevFull.tracker)) patch.tracker = full.tracker;
         } else if (full[key] !== prevFull[key]) (patch as Record<string, unknown>)[key] = full[key];
       }
       if (patch.deviceId !== undefined && liveStore.get().source === 'live') {
@@ -396,6 +402,7 @@ class Controller {
     const mode = st.detection;
     if (mode === 'mono') this.onNoteEvents(frame.events, arrivalAudioTime, gen);
     else if (mode === 'poly' && frame.poly) this.onPoly(frame.poly, frame);
+    else if (mode === 'auto' && frame.fused) this.onFused(frame.fused, frame);
 
     if (frame.tracker.activeMidi !== null && mode === 'mono') {
       const tech = this.technique.update(frame.time, frame.tracker.cents);
@@ -492,6 +499,34 @@ class Controller {
       if (active.some((a) => ids.get(a.id) && Math.abs(ids.get(a.id)!.salience - a.confidence) > 0.02)) {
         liveStore.set({ activeNotes: active.map((a) => { const pn = ids.get(a.id); return pn ? { ...a, confidence: pn.salience, detection: polyDetection(pn) } : a; }) });
       }
+    }
+    const midis = notes.map((n) => n.midi);
+    const prev = liveStore.get().polyNotes;
+    if (prev.length !== midis.length || prev.some((m, i) => m !== midis[i])) liveStore.set({ polyNotes: midis });
+  }
+
+  /** Hybrid (auto) mode: the worker already fused mono + poly into one note set. */
+  private onFused(notes: FusedNote[], frame: { time: number }): void {
+    const byMidi = new Map(notes.map((n) => [n.midi, n]));
+    for (const [m, id] of this.polyActive) if (!byMidi.has(m) || this.fusedAttack.get(m) !== byMidi.get(m)!.attack) {
+      // gone, or re-attacked (a re-pick of the same pitch is a new note)
+      this.noteOffById(id);
+      this.polyActive.delete(m);
+      this.fusedAttack.delete(m);
+    }
+    const src = liveStore.get().source;
+    for (const fn of notes) if (!this.polyActive.has(fn.midi)) {
+      const n = this.makeNote(fn.midi, midiToFreq(fn.midi, settingsStore.get().a4), src, fn.strength, undefined, false, frame.time, fn.origin === 'poly');
+      n.detection = { kind: 'fused', origin: fn.origin, provisional: fn.provisional };
+      n.audioTime = frame.time;
+      this.polyActive.set(fn.midi, n.id);
+      this.fusedAttack.set(fn.midi, fn.attack);
+      this.addActive(n, 'picked');
+    }
+    // a provisional note confirmed by the polyphonic detector: update its evidence
+    const active = liveStore.get().activeNotes;
+    if (active.some((a) => { const f = byMidi.get(a.midi); return f && a.detection?.kind === 'fused' && a.detection.provisional !== f.provisional; })) {
+      liveStore.set({ activeNotes: active.map((a) => { const f = byMidi.get(a.midi); return f && a.detection?.kind === 'fused' ? { ...a, confidence: f.strength, detection: { ...a.detection, provisional: f.provisional } } : a; }) });
     }
     const midis = notes.map((n) => n.midi);
     const prev = liveStore.get().polyNotes;
@@ -699,6 +734,7 @@ class Controller {
   releaseAll(): void {
     for (const a of liveStore.get().activeNotes) this.noteOffById(a.id);
     this.polyActive.clear();
+    this.fusedAttack.clear();
     this.midiActive.clear();
     if (liveStore.get().activeNotes.length) liveStore.set({ activeNotes: [] });
     this.technique.noteOff();

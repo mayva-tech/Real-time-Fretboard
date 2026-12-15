@@ -28,11 +28,13 @@ function DetectionModeSelector() {
         options={[
           { value: 'mono', label: 'Single note · fast', title: 'Monophonic MPM/YIN — lowest latency, most reliable' },
           { value: 'poly', label: 'Polyphonic · chords', title: 'Experimental multi-pitch — ~170 ms extra latency' },
+          { value: 'auto', label: 'Auto · hybrid', title: 'Experimental: fast single-note detection, switches to polyphonic when you play chords' },
           { value: 'midi', label: 'MIDI · per-string', title: 'Exact string/fret from a MIDI guitar' },
         ]}
       />
       <p className="mt-2 text-[11px] leading-snug text-zinc-500">
         {mode === 'mono' && 'Monophonic detection: one note at a time with the lowest latency. It cannot recognise chords.'}
+        {mode === 'auto' && 'EXPERIMENTAL hybrid: single notes come from the fast detector (shown immediately, marked provisional until the polyphonic detector agrees); when two or more notes ring, the polyphonic detector takes over.'}
         {mode === 'poly' && 'EXPERIMENTAL multi-pitch detection (harmonic summation). Uses a ~170 ms window, so it reacts more slowly and can miss or add notes in dense chords.'}
         {mode === 'midi' && 'Connect a MIDI guitar / pickup (e.g. per-string mode). Map channels to strings in Settings → MIDI.'}
       </p>

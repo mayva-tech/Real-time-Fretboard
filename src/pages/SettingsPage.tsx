@@ -8,6 +8,18 @@ import { controller } from '../store/LiveController';
 import { compatibility } from '../audio/AudioInputManager';
 import { calibrateNoiseFloor } from '../audio/Calibration';
 import { openOverlayWindow } from '../components/FretboardToolbar';
+import { DEFAULT_TRACKER_PARAMS, PROFILES, PROFILE_LIST, profileSettings, type TrackerParams } from '../audio/DetectionProfiles';
+
+const TRACKER_FIELDS: [keyof TrackerParams, string, number, number, number, (v: number) => string][] = [
+  ['stableFrames', 'Frames to confirm a note', 1, 6, 1, (v) => `${v}`],
+  ['releaseSec', 'Release after silence', 0.03, 0.2, 0.01, (v) => `${Math.round(v * 1000)} ms`],
+  ['onsetRatio', 'Loudness attack ratio', 1.3, 3, 0.1, (v) => `×${v.toFixed(1)}`],
+  ['onsetThreshold', 'Pick-attack sensitivity', 2, 20, 1, (v) => `${v}`],
+  ['stabilityMargin', 'Stable-pitch clarity margin', 0, 0.25, 0.01, (v) => v.toFixed(2)],
+  ['maxLegatoSemis', 'Max legato jump', 3, 12, 1, (v) => `${v} st`],
+  ['restartBlockSec', 'Block ringing re-trigger', 0, 2, 0.1, (v) => `${v.toFixed(1)} s`],
+  ['minRepickSec', 'Fastest re-pick', 0.03, 0.2, 0.005, (v) => `${Math.round(v * 1000)} ms`],
+];
 
 const NOTE_RANGE = Array.from({ length: 49 }, (_, i) => 28 + i); // E1..E5
 
@@ -24,6 +36,8 @@ export function SettingsPage() {
     ['target', 'Target notes'], ['outside', 'Outside the scale'], ['recent', 'Recently played'],
   ];
   const overlayUrl = `${location.origin}${location.pathname}?overlay=1`;
+  const prof = s.detectionProfile === 'custom' ? null : PROFILES[s.detectionProfile];
+  const profileModified = !!prof && (Object.entries(profileSettings(prof)) as [keyof typeof s, unknown][]).some(([k, v]) => s[k] !== v);
 
   return (
     <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
@@ -56,8 +70,14 @@ export function SettingsPage() {
         </div>
       </Panel>
 
-      <Panel title="Audio engine" testId="settings-audio">
+      <Panel title="Audio engine" testId="settings-audio" right={profileModified ? <Badge tone="amber">profile modified</Badge> : undefined}>
         <div className="grid gap-3">
+          <Field label="Detection profile" hint={s.detectionProfile === 'custom' ? 'your settings' : undefined}>
+            <Select ariaLabel="Detection profile" testId="detection-profile" value={s.detectionProfile}
+              onChange={(v) => (v === 'custom' ? setSettings({ detectionProfile: 'custom', customTracker: { ...DEFAULT_TRACKER_PARAMS, ...s.customTracker } }) : setSettings(profileSettings(PROFILES[v])))}
+              options={[...PROFILE_LIST.map((p) => ({ value: p.id, label: p.label })), { value: 'custom' as const, label: 'Custom (advanced)' }]} />
+          </Field>
+          <p className="-mt-1 text-[11px] text-zinc-500">{s.detectionProfile === 'custom' ? 'Every parameter below is yours, including the note-tracker settings. Saved in this browser.' : PROFILES[s.detectionProfile].description}</p>
           <div className="grid grid-cols-2 gap-2">
             <Field label="Pitch algorithm">
               <Select ariaLabel="Pitch algorithm" value={s.algorithm} onChange={(v) => setSettings({ algorithm: v })} options={[{ value: 'mpm', label: 'McLeod (Pitchy) — default' }, { value: 'yin', label: 'YIN' }]} />
@@ -75,8 +95,20 @@ export function SettingsPage() {
             <Button disabled={!listening} onClick={async () => { setCal('Mute your strings… measuring for 2 s'); const r = await calibrateNoiseFloor(); setSettings({ gateDb: r.gateDb }); setCal(`Noise floor ${r.floorDb.toFixed(0)} dB → gate set to ${r.gateDb} dB`); }}>Calibrate noise gate</Button>
             <span className="text-[11px] text-zinc-400">{cal ?? (listening ? 'Mute the strings, then calibrate.' : 'Start listening first.')}</span>
           </div>
+          {s.detectionProfile === 'custom' && (
+            <div className="grid grid-cols-2 gap-2 rounded-lg bg-ink-900/60 p-2 ring-1 ring-white/5" data-testid="custom-tracker">
+              {TRACKER_FIELDS.map(([key, label, min, max, step, fmt]) => {
+                const v = s.customTracker[key] ?? DEFAULT_TRACKER_PARAMS[key];
+                return (
+                  <Field key={key} label={label} hint={fmt(v)}>
+                    <Slider ariaLabel={label} value={Number.isFinite(v) ? v : max} min={min} max={max} step={step} onChange={(x) => setSettings({ customTracker: { ...s.customTracker, [key]: x } })} />
+                  </Field>
+                );
+              })}
+            </div>
+          )}
           <p className="text-[11px] text-zinc-500">Buffer trade-off: 1024 samples ≈ 21 ms at 48 kHz but cannot resolve low E (82 Hz) with YIN; 2048 ≈ 43 ms handles the whole guitar range; 4096 ≈ 85 ms is the most stable for drop tunings.</p>
-          <Button variant="ghost" className="justify-self-start" onClick={() => setSettings({ algorithm: DEFAULT_SETTINGS.algorithm, bufferSize: DEFAULT_SETTINGS.bufferSize, highPassHz: DEFAULT_SETTINGS.highPassHz, lowPassHz: DEFAULT_SETTINGS.lowPassHz, clarityThreshold: DEFAULT_SETTINGS.clarityThreshold, gateDb: DEFAULT_SETTINGS.gateDb, inputGainDb: 0 })}><RotateCcw size={13} /> Reset audio defaults</Button>
+          <Button variant="ghost" className="justify-self-start" onClick={() => setSettings({ algorithm: DEFAULT_SETTINGS.algorithm, bufferSize: DEFAULT_SETTINGS.bufferSize, highPassHz: DEFAULT_SETTINGS.highPassHz, lowPassHz: DEFAULT_SETTINGS.lowPassHz, clarityThreshold: DEFAULT_SETTINGS.clarityThreshold, gateDb: DEFAULT_SETTINGS.gateDb, inputGainDb: 0, detectionProfile: DEFAULT_SETTINGS.detectionProfile, customTracker: {} })}><RotateCcw size={13} /> Reset audio defaults</Button>
         </div>
       </Panel>
 

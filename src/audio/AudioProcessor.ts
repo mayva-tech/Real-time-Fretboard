@@ -1,10 +1,13 @@
 import { PitchDetector, type PitchAlgorithm } from './PitchDetector';
 import { NoiseGate, computeRms } from './NoiseGate';
-import { NoteTracker, type NoteEvent, type TrackerState } from './NoteTracker';
+import { NoteTracker, type NoteEvent, type NoteTrackerOptions, type TrackerState } from './NoteTracker';
+import { OnsetDetector } from './OnsetDetector';
+import { HybridFusion, type FusedNote } from './HybridFusion';
 import { PolyphonicDetector, type PolyNote } from './PolyphonicDetector';
 import { DEFAULT_RANGE, effectiveWindow, sameRange, type InstrumentRange } from './InstrumentRange';
 
-export type DetectionMode = 'mono' | 'poly' | 'midi';
+/** 'auto' = hybrid: fast mono tracker + polyphonic detector fused (EXPERIMENTAL) */
+export type DetectionMode = 'mono' | 'poly' | 'auto' | 'midi';
 
 export interface ProcessorConfig {
   sampleRate: number;
@@ -16,6 +19,8 @@ export interface ProcessorConfig {
   mode: DetectionMode;
   /** pitch range of the configured instrument (tuning, frets, capo, bends). Defaults to standard 6-string, 22 frets. */
   range?: InstrumentRange;
+  /** tracker tuning (detection profiles). Omitted = tracker defaults. */
+  tracker?: Partial<NoteTrackerOptions>;
 }
 
 /** Which kind of config change a patch is — decides whether sounding notes survive it. */
@@ -32,6 +37,7 @@ export function classifyConfigChange(prev: ProcessorConfig, next: ProcessorConfi
   if (!sameRange(prev.range ?? DEFAULT_RANGE, next.range ?? DEFAULT_RANGE)) return 'full';
   if (prev.algorithm !== next.algorithm || prev.bufferSize !== next.bufferSize) return 'detector';
   if (prev.gateDb !== next.gateDb || prev.clarityThreshold !== next.clarityThreshold) return 'light';
+  if (JSON.stringify(prev.tracker ?? {}) !== JSON.stringify(next.tracker ?? {})) return 'light';
   return 'none';
 }
 
@@ -51,6 +57,12 @@ export interface AnalysisFrame {
   polyMs: number;
   /** analysis window actually used (may exceed the requested size for low tunings) */
   windowSize: number;
+  /** pick-attack strength of this hop (OnsetDetector ratio, 1 = none) */
+  onset: number;
+  /** hybrid (auto) mode: the fused note set after this hop, else null */
+  fused: FusedNote[] | null;
+  /** hybrid (auto) mode: true while the polyphonic detector drives the set */
+  chordMode: boolean;
 }
 
 /**
@@ -71,6 +83,8 @@ export class AudioProcessor {
   private hopCount = 0;
   private lastPoly: PolyNote[] = [];
   private clipHoldUntil = 0;
+  private onsetDet = new OnsetDetector();
+  private fusion = new HybridFusion();
 
   constructor(cfg: ProcessorConfig) {
     this.cfg = { ...cfg, range: cfg.range ?? DEFAULT_RANGE };
@@ -79,8 +93,8 @@ export class AudioProcessor {
     this.polyFrame = new Float32Array(8192);
     this.detector = this.makeDetector();
     this.gate = new NoiseGate(cfg.gateDb);
-    this.tracker = new NoteTracker({ a4: cfg.a4, clarityThreshold: cfg.clarityThreshold });
-    if (cfg.mode === 'poly') this.poly = this.makePoly();
+    this.tracker = new NoteTracker({ ...cfg.tracker, a4: cfg.a4, clarityThreshold: cfg.clarityThreshold });
+    if (cfg.mode === 'poly' || cfg.mode === 'auto') this.poly = this.makePoly();
   }
 
   get range(): InstrumentRange {
@@ -124,7 +138,7 @@ export class AudioProcessor {
     this.cfg = next;
     if (impact === 'none') return [];
     this.gate.thresholdDb = next.gateDb;
-    this.tracker.setOptions({ a4: next.a4, clarityThreshold: next.clarityThreshold });
+    this.tracker.setOptions({ ...next.tracker, a4: next.a4, clarityThreshold: next.clarityThreshold });
     if (impact === 'light') return [];
 
     const win = this.windowSize;
@@ -133,7 +147,8 @@ export class AudioProcessor {
     if (impact === 'detector') return [];
 
     // full: rebuild / reset everything that holds history
-    if (next.mode === 'poly') {
+    this.fusion.reset();
+    if (next.mode === 'poly' || next.mode === 'auto') {
       if (this.poly) this.poly.setRange(this.range.minMidi, this.range.maxMidi, next.a4);
       else this.poly = this.makePoly();
       this.poly.reset();
@@ -162,6 +177,7 @@ export class AudioProcessor {
     this.copyLatest(this.frame, n);
     // RMS of the most recent hop only — reacts quickly to mutes and attacks
     const rms = computeRms(samples);
+    const onset = this.onsetDet.process(samples);
     const gateOpen = this.gate.process(rms, time);
 
     let rawFreq = 0, clarity = 0, octaveCorrected = false;
@@ -171,11 +187,12 @@ export class AudioProcessor {
       clarity = r.clarity;
       octaveCorrected = r.octaveCorrected;
     }
-    const events = this.cfg.mode === 'midi' ? [] : this.tracker.process({ time, rms, freq: rawFreq, clarity, gateOpen });
+    const events = this.cfg.mode === 'midi' ? [] : this.tracker.process({ time, rms, freq: rawFreq, clarity, gateOpen, onset });
     const procMs = now() - t0;
 
     let poly: PolyNote[] | null = null;
     let polyMs = 0;
+    let freshPoly: PolyNote[] | null = null;
     if (this.poly) {
       this.hopCount++;
       const every = Math.max(1, Math.round(2048 / samples.length));
@@ -188,14 +205,16 @@ export class AudioProcessor {
           this.lastPoly = [];
           this.poly.reset();
         }
+        freshPoly = this.lastPoly;
         polyMs = now() - p0;
       }
       poly = gateOpen ? this.lastPoly : [];
     }
+    const fused = this.cfg.mode === 'auto' ? this.fusion.update(events, this.tracker.current, freshPoly) : null;
 
     return {
       time, rms, peak, clipping: time < this.clipHoldUntil, gateOpen, rawFreq, clarity, octaveCorrected,
-      tracker: this.tracker.current, events, procMs, poly, polyMs, windowSize: n,
+      tracker: this.tracker.current, events, procMs, poly, polyMs, windowSize: n, onset, fused, chordMode: this.fusion.state.chordMode,
     };
   }
 
@@ -213,6 +232,8 @@ export class AudioProcessor {
     this.lastPoly = [];
     this.hopCount = 0;
     this.clipHoldUntil = 0;
+    this.onsetDet.reset();
+    this.fusion.reset();
     this.ring.fill(0);
     this.write = 0;
     this.filled = 0;

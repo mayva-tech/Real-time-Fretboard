@@ -154,7 +154,7 @@ export class AudioEngine {
       this.worklet.port.postMessage({ type: 'port', port: ch.port1 }, [ch.port1]);
       const config: ProcessorConfig = {
         sampleRate: ctx.sampleRate, bufferSize: this.cfg.bufferSize, algorithm: this.cfg.algorithm, gateDb: this.cfg.gateDb,
-        clarityThreshold: this.cfg.clarityThreshold, a4: this.cfg.a4, mode: this.cfg.mode, range: this.cfg.range,
+        clarityThreshold: this.cfg.clarityThreshold, a4: this.cfg.a4, mode: this.cfg.mode, range: this.cfg.range, tracker: this.cfg.tracker,
       };
       let ackResolve: (() => void) | null = null;
       let ackReject: ((e: Error) => void) | null = null;
@@ -255,7 +255,7 @@ export class AudioEngine {
     if (this.gain && cfg.inputGainDb !== undefined) this.gain.gain.setTargetAtTime(dbToGain(cfg.inputGainDb), this.ctx!.currentTime, 0.02);
     if (cfg.highPassHz !== undefined || cfg.lowPassHz !== undefined || cfg.range !== undefined) this.applyFilters();
     const p: Partial<ProcessorConfig> = {};
-    for (const key of ['bufferSize', 'algorithm', 'gateDb', 'clarityThreshold', 'a4', 'mode', 'range'] as const) {
+    for (const key of ['bufferSize', 'algorithm', 'gateDb', 'clarityThreshold', 'a4', 'mode', 'range', 'tracker'] as const) {
       if (cfg[key] !== undefined) (p as Record<string, unknown>)[key] = cfg[key];
     }
     if (Object.keys(p).length) this.worker?.postMessage({ type: 'config', config: p });

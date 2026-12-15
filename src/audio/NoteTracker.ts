@@ -8,6 +8,12 @@ export interface TrackerFrame {
   freq: number; // 0 if none
   clarity: number;
   gateOpen: boolean;
+  /**
+   * Optional attack strength from a sample-accurate onset detector (ratio of the
+   * high-frequency energy of the newest 128-sample block to the quietest recent one).
+   * Catches re-picks the hop RMS misses (distortion, tremolo, ringing strings).
+   */
+  onset?: number;
 }
 
 export interface NoteOnEvent {
@@ -53,6 +59,24 @@ export interface NoteTrackerOptions {
   releaseSec: number;
   /** rms ratio considered a new pick attack */
   onsetRatio: number;
+  /** `TrackerFrame.onset` strength counted as a pick attack (Infinity disables) */
+  onsetThreshold: number;
+  /**
+   * Stability rescue: a frame whose clarity is up to this much below the threshold still
+   * counts when the last 3 frames agree on the pitch within 25 cents (another string
+   * ringing lowers clarity without moving the pitch). 0 disables.
+   */
+  stabilityMargin: number;
+  /**
+   * Largest pitch change (semitones) accepted without a pick attack, unless the pitch
+   * glided through the notes in between (slide). A fretting hand cannot hammer/pull
+   * further; bigger jumps without an attack are ringing strings or octave errors.
+   */
+  maxLegatoSemis: number;
+  /** a pitch released within this time cannot start again without a new attack (s; 0 disables) */
+  restartBlockSec: number;
+  /** shortest time between re-picks of the same note (s) */
+  minRepickSec: number;
 }
 
 const DEFAULTS: NoteTrackerOptions = {
@@ -61,6 +85,16 @@ const DEFAULTS: NoteTrackerOptions = {
   stableFrames: 3,
   releaseSec: 0.07,
   onsetRatio: 1.9,
+  onsetThreshold: 6,
+  stabilityMargin: 0.12,
+  maxLegatoSemis: 7,
+  restartBlockSec: 1.0,
+  minRepickSec: 0.06,
+};
+
+/** The V1 tracker behaviour (kept as a selectable fallback and benchmark baseline). */
+export const LEGACY_TRACKER: Partial<NoteTrackerOptions> = {
+  onsetThreshold: Infinity, stabilityMargin: 0, maxLegatoSemis: Infinity, restartBlockSec: 0, minRepickSec: 0.15,
 };
 
 /**
@@ -84,6 +118,8 @@ export class NoteTracker {
   private visited = new Set<number>();
   private peakRmsSinceOnset = 0;
   private rmsHist: number[] = [];
+  private rawHist: { midi: number; clarity: number }[] = [];
+  private released = new Map<number, number>(); // midi → release time
 
   constructor(opts: Partial<NoteTrackerOptions> = {}) {
     this.opts = { ...DEFAULTS, ...opts };
@@ -130,6 +166,8 @@ export class NoteTracker {
     this.visited = new Set();
     this.peakRmsSinceOnset = 0;
     this.rmsHist = [];
+    this.rawHist = [];
+    this.released = new Map();
     return out;
   }
 
@@ -139,7 +177,7 @@ export class NoteTracker {
       recent: this.recent.length, candidate: this.candidate, candidateCount: this.candidateCount, lastValidTime: this.lastValidTime,
       rmsEnv: this.rmsEnv, onsetPending: this.onsetPending, onsetAt: this.onsetAt, sinceOnset: this.sinceOnset, onsetStrong: this.onsetStrong,
       glideFrames: this.glideFrames, visited: this.visited.size, peakRmsSinceOnset: this.peakRmsSinceOnset, rmsHist: this.rmsHist.length,
-      activeMidi: this.state.activeMidi, bending: this.state.bending,
+      activeMidi: this.state.activeMidi, bending: this.state.bending, rawHist: this.rawHist.length, released: this.released.size,
     };
   }
 
@@ -151,7 +189,8 @@ export class NoteTracker {
     // Attack = energy jump against the envelope, or against the quietest of the last few hops
     // (catches a new pick while the previous note is still ringing).
     const recentMin = this.rmsHist.length ? Math.min(...this.rmsHist) : 0;
-    const strongOnset = f.gateOpen && f.rms > 1e-4 && this.rmsEnv > 0 && f.rms > this.rmsEnv * o.onsetRatio;
+    const attack = f.gateOpen && (f.onset ?? 0) >= o.onsetThreshold;
+    const strongOnset = attack || (f.gateOpen && f.rms > 1e-4 && this.rmsEnv > 0 && f.rms > this.rmsEnv * o.onsetRatio);
     const isOnset = strongOnset || (f.gateOpen && f.rms > 1e-4 && recentMin > 0 && f.rms > recentMin * 1.35 && f.rms - recentMin > 0.004);
     this.rmsHist.push(f.rms);
     if (this.rmsHist.length > 4) this.rmsHist.shift();
@@ -164,6 +203,7 @@ export class NoteTracker {
       this.recent = [];
       this.candidate = null;
       this.candidateCount = 0;
+      this.released.clear(); // a new attack may start any pitch
     } else this.sinceOnset++;
     // an attack stays pending for a short window while the new pitch stabilises
     if (this.onsetPending && f.time - this.onsetAt > 0.15) this.onsetPending = false;
@@ -171,7 +211,15 @@ export class NoteTracker {
     this.rmsEnv = f.rms > this.rmsEnv ? f.rms : this.rmsEnv * 0.9 + f.rms * 0.1;
     if (!f.gateOpen) this.rmsEnv = f.rms;
 
-    const valid = f.gateOpen && f.freq > 0 && f.clarity >= o.clarityThreshold;
+    // ---- validity: clarity, or a slightly less clear but stable pitch ----------
+    const rawMidi = f.freq > 0 ? freqToMidi(f.freq, o.a4) : NaN;
+    if (f.gateOpen && f.freq > 0) {
+      this.rawHist.push({ midi: rawMidi, clarity: f.clarity });
+      if (this.rawHist.length > 3) this.rawHist.shift();
+    } else this.rawHist = [];
+    const stable = o.stabilityMargin > 0 && this.rawHist.length === 3
+      && this.rawHist.every((h) => h.clarity >= o.clarityThreshold - o.stabilityMargin && Math.abs(h.midi - rawMidi) < 0.25);
+    const valid = f.gateOpen && f.freq > 0 && (f.clarity >= o.clarityThreshold || stable);
 
     if (!valid) {
       this.candidate = null;
@@ -201,7 +249,9 @@ export class NoteTracker {
 
     const active = this.state.activeMidi;
     if (active === null) {
-      if (this.candidateCount >= o.stableFrames || (this.onsetPending && this.candidateCount >= 2)) {
+      const relAt = this.released.get(rounded);
+      const blocked = !this.onsetPending && relAt !== undefined && f.time - relAt < o.restartBlockSec;
+      if (!blocked && (this.candidateCount >= o.stableFrames || (this.onsetPending && this.candidateCount >= 2))) {
         events.push(this.start(rounded, f, 'picked'));
       }
     } else {
@@ -214,7 +264,7 @@ export class NoteTracker {
         // re-picked a different note
         events.push(this.release(f.time));
         events.push(this.start(rounded, f, 'picked'));
-      } else if (settled && rounded === active && this.onsetStrong && f.time - this.state.onsetTime > 0.15) {
+      } else if (settled && rounded === active && this.onsetStrong && f.time - this.state.onsetTime > o.minRepickSec) {
         // re-picked the same note
         events.push(this.release(f.time));
         events.push(this.start(rounded, f, 'picked'));
@@ -227,6 +277,16 @@ export class NoteTracker {
         } else if (!this.state.bending) {
           let art: Articulation = semis > 0 ? 'hammer-on' : 'pull-off';
           const between = [...this.visited].filter((m) => (m - active) * (m - rounded) < 0).length;
+          const slid = between >= Math.min(2, Math.abs(semis) - 1);
+          if (Math.abs(semis) > o.maxLegatoSemis && !slid) {
+            // no attack, too far for a hand: another string ringing through or an octave
+            // error. The fretted note has ended; do not invent a new one.
+            events.push(this.release(f.time));
+            this.released.set(rounded, f.time);
+            this.candidate = null;
+            this.candidateCount = 0;
+            return events;
+          }
           if (Math.abs(semis) >= 2 && Math.abs(semis) <= 7 && between >= Math.min(2, Math.abs(semis) - 1)) art = 'slide';
           else if (Math.abs(semis) > 5) art = 'legato';
           events.push(this.release(f.time));
@@ -283,6 +343,8 @@ export class NoteTracker {
 
   private release(time: number): NoteOffEvent {
     const midi = this.state.activeMidi as number;
+    this.released.set(midi, time);
+    if (this.released.size > 16) this.released.delete(this.released.keys().next().value as number);
     const ev: NoteOffEvent = { type: 'noteOff', midi, time, duration: Math.max(0, time - this.state.onsetTime) };
     this.state = NoteTracker.emptyState();
     this.recent = [];

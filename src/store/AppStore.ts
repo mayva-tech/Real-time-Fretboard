@@ -8,6 +8,7 @@ import type { TechniqueState } from '../guitar/TechniqueDetector';
 import type { TabEvent } from '../guitar/TablatureGenerator';
 import { STANDARD } from '../guitar/TuningManager';
 import type { InputChannel } from '../audio/AudioEngine';
+import type { ProfileId, TrackerParams } from '../audio/DetectionProfiles';
 import { INITIAL_INPUT_STATE, type InputState } from './InputStateMachine';
 
 // ----------------------------------------------------------------------------
@@ -76,6 +77,10 @@ export interface Settings {
   clarityThreshold: number;
   /** which channel of a multi-channel input carries the guitar */
   inputChannel: InputChannel;
+  /** detection profile (clean, acoustic, lead, distorted, chords, legacy V1, custom) */
+  detectionProfile: ProfileId;
+  /** advanced tracker parameters used by the custom profile */
+  customTracker: Partial<TrackerParams>;
   // midi
   midiInputId: string;
   /** pitch-bend range of the MIDI pickup, in semitones (most default to ±2; some per-string converters use ±12 or ±24) */
@@ -148,6 +153,8 @@ export const DEFAULT_SETTINGS: Settings = {
   lowPassHz: 5000,
   clarityThreshold: 0.85,
   inputChannel: 'auto',
+  detectionProfile: 'clean',
+  customTracker: {},
   midiInputId: '',
   midiBendRange: 2,
   midiChannelMap: [6, 5, 4, 3, 2, 1],
@@ -201,7 +208,10 @@ export type Source = 'live' | 'simulation' | 'midi';
  */
 export interface DetectionInfo {
   /** which detector produced the note */
-  kind: 'mono-pitch' | 'poly-salience' | 'midi';
+  kind: 'mono-pitch' | 'poly-salience' | 'fused' | 'midi';
+  /** hybrid mode: which detector produced the note, and whether only the fast one has heard it */
+  origin?: 'mono' | 'poly';
+  provisional?: boolean;
   /** MPM/YIN periodicity of the frame that started the note (signal clarity, 0..1) */
   clarity?: number;
   /** monophonic tracker score: clarity × pitch stability (heuristic, 0..1) */

@@ -11,6 +11,9 @@ Environment for the runs below: cloud Linux container, 4 vCPU Intel Xeon @ 2.1 G
 | Unit + regression tests | `npm test` |
 | Pipeline benchmark (synthetic, prints JSON lines) | `npm run bench` |
 | Real-browser acceptance + latency (generated guitar WAV as fake mic) | `npm run test:e2e` |
+| Fast-solo benchmark (7 200 notes, writes `bench-results/solo-<label>.md/.json`) | `npm run bench` (env: `BENCH_LABEL`, `BENCH_PROFILE=lead`, `BENCH_MODE=auto\|poly`, `BENCH_CFG='{"tracker":{...}}'`) |
+| Chord benchmark (mono vs poly vs auto) | `npm run bench` → `bench-results/chords.md` |
+| External-model evaluation | `ML_DIR=/tmp/ml/data npm run bench` (exports signals), run the model, then `ML_DIR=… ML_RESULTS=…json npm run bench` |
 
 `npm run bench` runs `src/benchmarks/pipeline.bench.test.ts`. It feeds Karplus-Strong-style plucks (`synthPluck`) through the same `AudioProcessor` the worker uses, at 48 kHz, hop 512, MPM @ 2048, and scores note-ons against ground truth (±120 ms onset tolerance).
 
@@ -60,6 +63,113 @@ Runs every 2048 samples (~43 ms at 48 kHz) in the worker; p95 jitter is containe
 | Phase 1 | 20 / 20 | 70, 50, 58, 50, 82 · rerun 70, 50, 70, 58, 70 |
 
 This includes worklet → worker → main thread → React render, but not hardware input latency (browsers do not expose it). Fake-audio capture in headless Chrome is not a real sound card.
+
+## Phase 2 — fast-solo benchmark (§11)
+
+`src/benchmarks/solo.bench.test.ts` + `soloBenchmark.ts`. Synthetic plucked strings (`synthPluck`) at 48 kHz, hop 512, through the real `AudioProcessor`:
+
+- **Patterns:** chromatic run, pentatonic box (string changes), string skipping, legato (pitch changes with **no** re-attack, 4 ms crossfade), repeated same note, tremolo.
+- **Tempos** 60 / 90 / 120 / 160 / 200 BPM × quarter, eighth, eighth triplet, sixteenth, sixteenth triplet (cases faster than 50 ms per note are skipped).
+- **Conditions:** clean; noisy (60 Hz hum + white noise); distorted (tanh drive ×12).
+- Notes on other strings ring on under the next note (≥ 3 inter-onset intervals or 0.4 s); a same-string note is damped 8 ms before the next pick.
+- **Scoring:** greedy pitch + onset matching within 120 ms. Pitch errors, octave errors and duplicates are counted separately. Onset latency = time from pluck start to the hop that produced the note-on (analysis only, as above).
+
+7 200 notes per run. Same code, same machine, single run each.
+
+### Mono detection: baseline vs V2 (all conditions)
+
+| Build | Precision | Recall | F1 |
+|---|---|---|---|
+| Baseline tracker (Phase 1 / `main` behaviour, reproduced with `LEGACY_TRACKER`) | 0.848 | 0.587 | **0.694** |
+| V2, Clean profile (default) | 0.864 | 0.771 | **0.815** |
+| V2, Lead profile (1024 window, 2 stable frames) | 0.861 | 0.805 | **0.832** |
+| V2, Acoustic profile | 0.865 | 0.782 | 0.821 |
+| V2, Distorted profile | 0.864 | 0.788 | 0.824 |
+
+`LEGACY_TRACKER` scores 0.848 / 0.588 / 0.694, matching the baseline. This is the fallback that keeps the original behaviour available (Legacy profile).
+
+#### By inter-onset interval (F1, baseline → V2 Clean)
+
+| Interval | Baseline F1 | V2 F1 | V2 onset median / p95 ms |
+|---|---|---|---|
+| ≥ 250 ms | 0.851 | 0.924 | 55 / 79 |
+| 150–249 ms | 0.684 | 0.841 | 59 / 97 |
+| 100–149 ms | 0.591 | 0.763 | 58 / 98 |
+| 50–99 ms | 0.349 | 0.548 | 57 / 105 |
+
+#### By pattern (F1, baseline → V2 Clean)
+
+| Pattern | Baseline | V2 | Note |
+|---|---|---|---|
+| chromatic | 0.855 | 0.893 | |
+| pentatonic | 0.624 | 0.685 | octave errors still ~105 |
+| string-skip | 0.487 | 0.500 | **precision fell 0.628 → 0.534**: duplicates 13 → 195, octave errors 90 → 153. This is a regression inside this pattern (see limitations). |
+| legato | 0.867 | 0.913 | |
+| repeated | 0.676 | 0.962 | pick-attack onset detector |
+| tremolo | 0.619 | 0.923 | |
+
+#### By condition (F1, baseline → V2 Clean)
+
+| Condition | Baseline F1 | V2 F1 |
+|---|---|---|
+| clean | 0.723 | 0.824 |
+| noisy | 0.698 | 0.820 |
+| distorted | 0.659 | 0.799 |
+
+Lead profile onset latency median / p95: 36 / 65 ms clean, against 57 / 95 ms for the Clean profile. Lead uses a 1024 window (MPM still covers low E at 48 kHz: it needs 874 samples), 2 stable frames and a 45 ms re-pick gap. It reacts faster, at the cost of slightly more false notes on sustained material.
+
+#### Ablations (V2 Clean with one change; overall F1)
+
+| Variant | F1 |
+|---|---|
+| V2 Clean (all on) | 0.815 |
+| no pick-attack onset detector | 0.738 |
+| no stability rescue | 0.796 |
+| no legato jump guard | 0.796 |
+| no restart block for just-released pitch | 0.799 |
+| minimum re-pick gap 150 ms (old value) instead of 60 ms | 0.798 |
+| onset threshold 4 / 10 (default 6) | 0.815 / 0.816 |
+
+Every component adds measurable F1. The onset threshold is insensitive in the range 4–10.
+
+### Hybrid Auto mode vs Polyphonic vs Single-note (§12)
+
+| Mode | Fast-solo F1 (7 200 notes) | Chords: mean precision / recall @ 300 ms | Melody after chord (32 notes) |
+|---|---|---|---|
+| Single-note (V2) | **0.815** | 0.00 / 0.00 | 32 / 32 |
+| Polyphonic (note set scored as notes) | 0.153 | **0.79 / 0.89** | 32 / 32 |
+| Auto · hybrid (experimental) | 0.703 | 0.53 / 0.67 | 32 / 32 |
+
+Chord benchmark (`chords.bench.test.ts`):
+- 8 chords: power chords, open chords, Am7, a double stop and Drop D.
+- Each is strummed over 15 ms and rings for 1.2 s, followed by a 4-note melody.
+
+Auto is far better than Polyphonic on single-note lines and keeps chords that Single-note cannot show. It still misses the D-major chord and the double stop entirely (it never entered chord mode on them in this run; likely because the mono path kept following one note, so the entry rule never fired). Its chord accuracy is capped by the poly detector's false harmonic notes, which is Phase 4 work. **Decision: Auto stays experimental; Single-note remains the default.**
+
+### ML models (§13)
+
+**Spotify Basic Pitch** (`@spotify/basic-pitch` 1.0.1, ~0.9 MB model, Apache-2.0):
+- Measured on the 45 clean fast-solo cases at 90 / 120 / 160 BPM (every second exported case, 720 notes).
+- Run in Node with the pure-JS TensorFlow.js CPU backend, default thresholds (onset 0.5, frame 0.3, min 5 frames).
+- Signals were resampled to 22 050 Hz with a simple anti-alias filter (`export-ml.bench.test.ts`). Scoring used `ml-score.bench.test.ts` with the same matcher.
+
+| Detector | Precision | Recall | F1 | Octave err. | Other pitch err. | Speed |
+|---|---|---|---|---|---|---|
+| Basic Pitch (offline, whole file) | 0.488 | **0.844** | 0.619 | 205 | 309 | real-time factor 2.23 (CPU backend: slower than real time) |
+| V2 single-note tracker (streaming) | **0.868** | 0.785 | **0.824** | 22 | 20 | ~0.2 ms per 10.7 ms hop |
+
+Reading:
+- Basic Pitch finds more of the notes, and it wins on the fastest string-skip and pentatonic cases (e.g. string-skip 160 BPM sixteenth-triplets: 0.50 vs 0.29).
+- It also reports the notes still ringing on other strings plus harmonics, and that is most of its false notes. It is a polyphonic transcriber, not a melody tracker.
+- It works on whole files with look-ahead. Its onset times are timestamps, not live detection times, so it has no comparable live latency.
+- A WebGL/WASM backend in the browser would run faster than this CPU number, but the model still needs ~1 s of context per window.
+- **Decision: not integrated into live detection** (no measured gain on F1, no streaming latency). It is the best candidate for the offline file-analysis feature (Phase 11) and for a future polyphonic backend behind `PolyphonicDetector.detect()`.
+
+**CREPE, SwiftF0 and guitar-tab transcription models** (TART, Fretting-Transformer and similar) were reviewed but not run here.
+- CREPE and SwiftF0 are monophonic f0 estimators. CREPE "tiny" still needs a 1024-sample window at 16 kHz (64 ms) per frame plus a neural net per hop, which is no latency gain over MPM. On this synthetic set the errors are in onsets and overlap, not f0.
+- The tab-transcription models are offline and research-grade, with no browser build.
+- None justified integration without real-guitar recordings to measure against (Phase 11 dataset).
+
 
 ## Not measured yet (needs a physical guitar or recordings)
 
