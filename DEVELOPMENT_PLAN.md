@@ -162,7 +162,29 @@ Measurements are in BENCHMARKS.md (Phase 5 section).
 
 **Limitations.** Explanations are rule-based music theory, not a model of style. Chord estimation is untested on real recordings. "Nearby" depends on the estimated playing region. Exercise feedback uses detected pitch and octave; the string is only checked where a prompt names one.
 
-## Phases 7–12 ⏳
+## Phase 7 — Recording analysis and tablature ✅
+
+1. ✅ **Recording analysis (§29).** New "Recording Analysis" page (`pages/AnalysisPage.tsx`, `analysis/`).
+   - Opens any file the browser can decode (WAV, MP3, FLAC, M4A, Ogg), resampled to 48 kHz mono.
+   - Waveform with click-to-seek and drag-to-loop (A–B), play/pause, speed 0.25–1.5× with pitch kept.
+   - **Offline analysis** (`analysis/OfflineAnalyzer.ts`) runs the same `AudioProcessor` as live mode at about 35–65× real time on this machine, in single-note, Auto or chord mode. Notes get start/end, estimated velocity, detection strength, bend and vibrato flags.
+   - Positions: multi-hypothesis tracker (beam 16) for lines, chord-fingering solver for simultaneous notes (onsets within 50 ms, or 200 ms in chord modes because the polyphonic detector reports a strum over ~150 ms). Polyphonic flickers under 100 ms are dropped offline.
+   - Piano roll with autoscroll (5/10/30 s or whole file), chord row with names and shapes, experimental harmony row (Phase 6 chroma estimator), and a fretboard that follows playback.
+   - **Offline-only accuracy gain: none found.** A larger window (4096) lowered F1 from 0.837 to 0.738, and a wider beam (16 vs 8) changed nothing on the solo benchmark. The analyser takes the detector config as input, so a heavier model can be added there later.
+2. ✅ **Tablature (§30).**
+   - Editor with undo/redo (buttons, Ctrl+Z / Ctrl+Y): move a note to another string/fret, change its articulation, delete it. It follows playback and autoscrolls.
+   - The note table keeps separate columns for position score, articulation, velocity (marked est. for audio), detection strength and source (MIDI / file / live / simulation). Estimated, MIDI-confirmed and edited positions are shown differently.
+   - Exports: TXT (vibrato `~`, palm mute `m` added), JSON, MIDI, **MusicXML** (TAB staff with string/fret, chords, hammer-on/pull-off/slide/bend/vibrato, 4/4 quantised to sixteenths) and **printable** tab.
+   - The Live page tab gains MusicXML export and "Edit", which opens it in the editor.
+
+**Limitations.**
+- MusicXML has no ties: notes are cut at the barline, and a chord takes its shortest note's length.
+- Palm mutes are not detected, only editable.
+- Slides, hammer-ons and pull-offs come from the existing heuristic articulation estimates.
+- Chord-mode analysis inherits the polyphonic detector's octave errors (Phase 4).
+- Long files are analysed on the main thread in chunks: the page stays responsive but is slower than a worker would be.
+
+## Phases 8–12 ⏳
  backing tracks, learning mode, offline file analysis, tab editing/export, overlay heartbeat + optional WebSocket bridge, webcam, computer-vision experiments, analytics, CI (started: `.github/workflows/ci.yml`), PWA, docs.
 
 ## Known limitations after Phase 3

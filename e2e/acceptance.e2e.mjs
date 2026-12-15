@@ -276,6 +276,38 @@ try {
   const estErr = await page.$eval('[data-testid=backing-panel]', (e) => /failed|cannot/.test(e.textContent ?? ''));
   check('Experimental chord estimation runs on a decoded file', !estErr, `labels: ${est.slice(0, 80) || '(none: single-note test file)'}`);
 
+  // Recording analysis (Phase 7): decode a file, analyse offline, synced fretboard, tab editing and export
+  await page.click('[data-testid=nav-analyze]');
+  await page.setInputFiles('[data-testid=analysis-file]', wav);
+  await page.waitForSelector('[data-testid=analysis-run]', { timeout: 8000 });
+  await page.click('[data-testid=analysis-run]');
+  await page.waitForSelector('[data-testid=tab-table] tbody tr', { timeout: 20000 });
+  const anotes = await page.$$eval('[data-testid=tab-table] tbody tr', (rows) => rows.map((r) => r.children[1].textContent));
+  check('Recording analysis transcribes the test file (E2 A2 E4 E5 A3)', ['E2', 'A2', 'E4', 'E5', 'A3'].every((n) => anotes.includes(n)) && anotes.length <= 7, anotes.join(' '));
+  await page.click('[data-testid=tab-table] tbody tr:nth-child(3)'); // E4: jump there and select it
+  await page.waitForTimeout(150);
+  const synced = await page.$$eval('[data-testid=analysis-fretboard] [data-testid=live-marker]', (els) => els.map((e) => e.dataset.midi));
+  const before = await page.$eval('[data-testid=tab-table] tbody tr:nth-child(3)', (r) => r.children[2].textContent);
+  await page.click('[data-testid=tab-correct] button:not(.bg-emerald-500\\/20)');
+  const edited = await page.$eval('[data-testid=tab-table] tbody tr:nth-child(3)', (r) => `${r.children[2].textContent} ${r.children[3].textContent}`);
+  await page.click('[data-testid=tab-undo]');
+  const undone = await page.$eval('[data-testid=tab-table] tbody tr:nth-child(3)', (r) => r.children[2].textContent);
+  check('Analysis: fretboard follows the playback position; corrections can be undone', synced.includes('64') && edited.includes('edited') && undone === before,
+    `markers at E4: ${synced.join(',')} · ${before} → ${edited} → undo ${undone}`);
+  const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), page.click('[data-testid=export-musicxml]')]);
+  const xmlPath = join(tmp, 'out.musicxml');
+  await dl.saveAs(xmlPath);
+  const { readFileSync } = await import('node:fs');
+  const xml = readFileSync(xmlPath, 'utf8');
+  check('MusicXML export downloads a TAB score', xml.includes('<score-partwise') && xml.includes('<sign>TAB</sign>') && (xml.match(/<fret>/g) ?? []).length >= 5, `${dl.suggestedFilename()} · ${xml.length} bytes`);
+  await page.click('[data-testid=analysis-play]');
+  await page.waitForTimeout(1200);
+  const atime = await page.textContent('[data-testid=analysis-time]');
+  await page.click('[data-testid=analysis-play]');
+  check('Analysis playback runs', !atime.startsWith('0:00.0'), atime);
+  await page.screenshot({ path: join(tmp, 'analysis.png'), fullPage: true });
+  await page.click('[data-testid=nav-live]');
+
   // Mobile layout
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await mobile.goto(URL);

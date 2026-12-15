@@ -309,6 +309,30 @@ React work per note is now about 1–2 ms. The remaining frame misses are paint/
 
 Updating the explanation text on every note cost more than the fretboard itself, because the panel's height changed and everything below it moved. The fixed-height box fixed most of it. The one-line summary in Performance Mode had no measurable cost (52 vs 51 fps).
 
+## Phase 7 — offline analysis
+
+**Same detector, offline.** On the solo patterns the offline analyser gives exactly the same precision/recall as `runDetector`, as expected: it is the same `AudioProcessor`. Speed on this container: 33–66× real time per phrase. The e2e test file (11.6 s) ran at 45×.
+
+**Offline settings sweep.** All 6 patterns × 80/120/160 BPM × 2 and 4 notes per beat, clean, standard tuning. "String" counts notes matched by pitch and onset, against the string the generator used.
+
+| Variant | Precision | Recall | F1 | String correct |
+|---|---|---|---|---|
+| clean profile, window 2048, beam 8 | 0.866 | 0.809 | 0.837 | 37.8 % |
+| clean, 2048, beam 16 (shipped offline default) | 0.866 | 0.809 | 0.837 | 37.8 % |
+| clean, window 4096, beam 16 | 0.767 | 0.710 | 0.738 | 45.9 % (of fewer matches) |
+| lead profile, 2048, beam 16 | 0.860 | 0.819 | 0.839 | 36.1 % |
+
+No offline-only gain was found, so offline uses the live settings. The string score is low because these patterns were written to stress *detection* (for example a chromatic run held on one string), not to be natural fingerings. The Phase 3 position benchmark is the reference for position accuracy.
+
+**Chord analysis.** Synthetic strums of Am, C, G, E5 and F (from the Phase 4 corpus):
+
+| Mode | Correct chord names |
+|---|---|
+| Auto | Am, C, G and F |
+| Chords (polyphonic) | Am and G |
+
+The other names are hurt by the detector's extra or late notes (Phase 4 limitation).
+
 ## Not measured yet (needs a physical guitar or recordings)
 
 Real-room microphone and DI recordings, distorted guitar, acoustic guitar, bends / vibrato / slides on a real string, string/fret identification accuracy, polyphonic accuracy on real chords, memory use over long sessions, render FPS on low-end hardware. The plan (Phase 11) is a labelled dataset from user-supplied or properly licensed recordings; none is bundled.

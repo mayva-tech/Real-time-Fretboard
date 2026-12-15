@@ -36,7 +36,7 @@ export function useFretboardMarkers(o: FretboardOverrides = {}) {
     () =>
       computeMarkers({
         s: ms,
-        active: o.hideLive ? [] : [...active, ...(o.extraActive ?? [])],
+        active: [...(o.hideLive ? [] : active), ...(o.extraActive ?? [])],
         released: o.hideLive ? [] : released,
         now,
         targets: o.targets,

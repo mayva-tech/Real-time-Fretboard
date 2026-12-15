@@ -24,7 +24,7 @@ export interface TabEvent {
   /** audio-clock onset time (s), when the note came from audio */
   audioTime?: number;
   /** where the note came from */
-  source?: 'live' | 'simulation' | 'midi';
+  source?: 'live' | 'simulation' | 'midi' | 'file';
 }
 
 export interface TabOptions {
@@ -81,6 +81,8 @@ function articulationMark(a?: string): string {
     case 'pull-off': return 'p';
     case 'slide': return '/';
     case 'bend': return 'b';
+    case 'vibrato': return '~';
+    case 'palm-mute': return 'm';
     default: return '';
   }
 }
@@ -131,3 +133,100 @@ function varLen(v: number): number[] {
   }
   return bytes;
 }
+
+// ---------------------------------------------------------------------------
+// MusicXML (Phase 7, §30): one guitar part on a TAB staff, 4/4, durations quantised
+// to sixteenth notes at the given tempo. Simultaneous onsets become chords. Notes
+// are cut at the barline (no ties) and each chord takes the shortest duration of
+// its notes; a gap becomes a rest. Fine for import into notation editors; not a
+// replacement for hand-made notation.
+// ---------------------------------------------------------------------------
+
+const STEP = ['C', 'C', 'D', 'D', 'E', 'F', 'F', 'G', 'G', 'A', 'A', 'B'];
+const ALTER = [0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0];
+const TYPE: Record<number, string> = { 1: '16th', 2: 'eighth', 3: 'eighth', 4: 'quarter', 6: 'quarter', 8: 'half', 12: 'half', 16: 'whole' };
+const DOTTED = new Set([3, 6, 12]);
+
+function splitDur(d: number): number[] {
+  const out: number[] = [];
+  for (const v of [16, 12, 8, 6, 4, 3, 2, 1]) while (d >= v) { out.push(v); d -= v; }
+  return out;
+}
+
+export function toMusicXml(events: TabEvent[], tuning: number[], tempo: number, title = 'Fretboard Live transcription'): string {
+  const div = 4; // divisions per quarter = sixteenths
+  const slot = 60 / tempo / div;
+  const measureLen = 16;
+  const sorted = [...events].sort((a, b) => a.start - b.start);
+  // onset slot → notes
+  const bySlot = new Map<number, TabEvent[]>();
+  for (const e of sorted) {
+    const s = Math.round(e.start / slot);
+    const list = bySlot.get(s) ?? [];
+    if (!list.some((x) => x.string === e.string)) list.push(e);
+    bySlot.set(s, list);
+  }
+  const slots = [...bySlot.keys()].sort((a, b) => a - b);
+  const endSlot = slots.length ? Math.max(...slots.map((s) => s + Math.max(1, Math.round(Math.min(...bySlot.get(s)!.map((e) => e.duration)) / slot)))) : measureLen;
+  const measures = Math.max(1, Math.ceil(endSlot / measureLen));
+  const esc = (x: string) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const noteXml = (e: TabEvent | null, dur: number, chord: boolean) => {
+    const type = TYPE[dur] ?? '16th';
+    if (!e) return `      <note><rest/><duration>${dur}</duration><voice>1</voice><type>${type}</type>${DOTTED.has(dur) ? '<dot/>' : ''}</note>`;
+    const pc = ((e.midi % 12) + 12) % 12;
+    const oct = Math.floor(e.midi / 12) - 1;
+    const tech = [`<string>${tuning.length - e.string}</string>`, `<fret>${e.fret}</fret>`];
+    if (e.articulation === 'hammer-on') tech.push('<hammer-on type="start">H</hammer-on>');
+    if (e.articulation === 'pull-off') tech.push('<pull-off type="start">P</pull-off>');
+    if (e.articulation === 'bend') tech.push('<bend><bend-alter>2</bend-alter></bend>');
+    const orn = e.articulation === 'vibrato' ? '<ornaments><wavy-line type="start"/></ornaments>' : '';
+    const slide = e.articulation === 'slide' ? '<slide type="start"/>' : '';
+    return `      <note>${chord ? '<chord/>' : ''}<pitch><step>${STEP[pc]}</step>${ALTER[pc] ? `<alter>${ALTER[pc]}</alter>` : ''}<octave>${oct}</octave></pitch><duration>${dur}</duration><voice>1</voice><type>${type}</type>${DOTTED.has(dur) ? '<dot/>' : ''}<notations>${slide}${orn}<technical>${tech.join('')}</technical></notations></note>`;
+  };
+  const parts: string[] = [];
+  for (let m = 0; m < measures; m++) {
+    const body: string[] = [];
+    if (m === 0) {
+      body.push(`      <attributes><divisions>${div}</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>TAB</sign><line>5</line></clef><staff-details><staff-lines>${tuning.length}</staff-lines>${tuning.map((t, i) => `<staff-tuning line="${i + 1}"><tuning-step>${STEP[((t % 12) + 12) % 12]}</tuning-step>${ALTER[((t % 12) + 12) % 12] ? `<tuning-alter>1</tuning-alter>` : ''}<tuning-octave>${Math.floor(t / 12) - 1}</tuning-octave></staff-tuning>`).join('')}</staff-details></attributes>`);
+      body.push(`      <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${tempo}</per-minute></metronome></direction-type><sound tempo="${tempo}"/></direction>`);
+    }
+    let pos = m * measureLen;
+    const end = (m + 1) * measureLen;
+    const inMeasure = slots.filter((s) => s >= pos && s < end);
+    for (let i = 0; i < inMeasure.length; i++) {
+      const s = inMeasure[i];
+      if (s > pos) for (const d of splitDur(s - pos)) body.push(noteXml(null, d, false));
+      const group = bySlot.get(s)!;
+      const next = i + 1 < inMeasure.length ? inMeasure[i + 1] : end;
+      const want = Math.max(1, Math.round(Math.min(...group.map((e) => e.duration)) / slot));
+      const dur = Math.max(1, Math.min(want, next - s, end - s));
+      // a chord shares one duration; split durations would need ties, so use the largest single value
+      const d = splitDur(dur)[0];
+      group.forEach((e, k) => body.push(noteXml(e, d, k > 0)));
+      pos = s + d;
+    }
+    if (pos < end) for (const d of splitDur(end - pos)) body.push(noteXml(null, d, false));
+    parts.push(`    <measure number="${m + 1}">\n${body.join('\n')}\n    </measure>`);
+  }
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0">
+  <work><work-title>${esc(title)}</work-title></work>
+  <identification><encoding><software>Fretboard Live</software></encoding><miscellaneous><miscellaneous-field name="positions">${events.some((e) => !e.confirmed && !e.edited) ? 'estimated from audio' : 'confirmed or edited'}</miscellaneous-field></miscellaneous></identification>
+  <part-list><score-part id="P1"><part-name>Guitar</part-name></score-part></part-list>
+  <part id="P1">
+${parts.join('\n')}
+  </part>
+</score-partwise>
+`;
+}
+
+/** A printable HTML page with the ASCII tab (opened in a new window and printed by the browser). */
+export function toPrintableHtml(ascii: string, title: string, notes: string): string {
+  const esc = (x: string) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
+body{font-family:system-ui,sans-serif;margin:24px;color:#111}h1{font-size:18px;margin:0 0 4px}p{font-size:12px;color:#444;margin:0 0 12px}
+pre{font:12px/1.35 ui-monospace,Menlo,Consolas,monospace;white-space:pre;page-break-inside:auto}
+@media print{body{margin:10mm}}</style></head><body><h1>${esc(title)}</h1><p>${esc(notes)}</p><pre>${esc(ascii)}</pre></body></html>`;
+}
+

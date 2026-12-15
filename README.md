@@ -25,8 +25,8 @@ npm run preview      # http://localhost:4173
 ## Tests
 
 ```bash
-npm test             # 250 unit/integration tests (Vitest, generated audio signals)
-npm run test:e2e     # 27 real-browser checks: Chrome + Playwright, guitar WAV as a fake microphone
+npm test             # 257 unit/integration tests (Vitest, generated audio signals)
+npm run test:e2e     # 31 real-browser checks: Chrome + Playwright, guitar WAV as a fake microphone
 npm run bench        # synthetic benchmarks: pipeline, fast-solo (7 200 notes), chords, chord intelligence, positions → bench-results/
 npm run lint && npm run typecheck   # what CI runs (.github/workflows/ci.yml) besides the above
 ```
@@ -76,7 +76,8 @@ npm run lint && npm run typecheck   # what CI runs (.github/workflows/ci.yml) be
 * **Backing tracks** — open a local audio file; volume, speed (pitch kept), loop and A–B loop; a chord timeline from your progression and tempo, from your own marks, or estimated automatically (**experimental**, major/minor triads only). The current chord lights up on the neck. With a microphone, use headphones.
 * **Theory** — 18 scales + custom, pentatonic boxes, 3-notes-per-string, CAGED regions, relative/parallel keys, chord recognition with inversions/slash chords/alternatives, chord explorer, interactive circle of fifths (diatonic chords, progressions, voice-leading, secondary dominants, borrowed chords), key estimation (Krumhansl–Schmuckler, never from a single note), improvisation assistant that explains *why* a note works.
 * **Technique** — bend amount and class (¼, ½, 1, 1½), vibrato rate/depth/consistency, hammer-on/pull-off/slide estimates (labelled as estimates).
-* **Tablature** — live tab from detected notes, manual position correction, playback, export TXT / JSON / MIDI (per-string channels). Estimated vs MIDI-confirmed vs user-corrected positions are distinguished.
+* **Recording analysis** — open a recording (WAV, MP3, FLAC, M4A… whatever the browser decodes). Waveform, play / slow down / loop a section, offline note and chord analysis with the live detector (~40× real time), piano roll, chord row, a fretboard that follows playback, and an editable tab. Everything stays on the device.
+* **Tablature** — live tab from detected notes; an editor with undo/redo for string/fret, articulation and deletes; export TXT / JSON / MIDI (per-string channels) / MusicXML (TAB staff) / print. Estimated vs MIDI-confirmed vs user-corrected positions are distinguished, and velocity, detection strength and position score are kept as separate fields.
 * **Practice** — free improvisation, note memorisation, scale, scale-pattern drills (pentatonic boxes, CAGED, 3-notes-per-string, exact octave), arpeggio, chord-tone targeting, interval recognition, ear training, timing (metronome), bend accuracy, vibrato consistency; statistics, heatmap, history in IndexedDB.
 * **OBS / YouTube overlay** — `?overlay=1` (options `&bg=transparent|dark|green&orientation=vertical|horizontal&from=5&to=17`). Synchronised over BroadcastChannel; the overlay never opens the microphone.
 * **Simulation mode** — clearly labelled; synthetic plucks/tones/sequences/chords/bends/vibrato are fed through the *real* detector (no microphone), plus a diagnostics panel.
