@@ -16,6 +16,24 @@ export interface ImprovAdvice {
   resolutionTargets: string[];
   resolutionPcs: number[];
   suggestedScales: string[];
+  /** for notes that are not chord tones: the tension / extension name over the chord (b9, 9, #9, 11, #11, b13, 13) */
+  tensionLabel: string | null;
+  /** notes between this one and the next chord tone above (scale notes, or a chromatic step) */
+  passingNotes: string[];
+  /** a two-or-three-word summary for a glance while playing, e.g. "b7 · chord tone" */
+  short: string;
+}
+
+const TENSION_NAMES: Record<number, string> = { 1: 'b9', 2: '9', 3: '#9', 5: '11', 6: '#11', 8: 'b13', 9: '13' };
+
+/** Extension name of a non-chord tone over a chord (null for chord tones and notes with no common name). */
+export function tensionName(rel: number, chord: ChordType): string | null {
+  if (chord.semitones.includes(rel)) return null;
+  // a #9 only exists over a major 3rd; over a minor chord the same pitch is the chord's 3rd
+  if (rel === 3 && !chord.semitones.includes(4)) return null;
+  if (rel === 4) return chord.semitones.includes(3) ? 'maj3 clash' : null;
+  if (rel === 10 || rel === 11 || rel === 7) return null;
+  return TENSION_NAMES[rel] ?? null;
 }
 
 /**
@@ -80,6 +98,17 @@ export function adviseNote(pc: number, ctx: ScaleContext, chordRoot: number, cho
   else if (minor3) suggestedScales.push(`${r} minor pentatonic`, `${r} natural minor`);
   else suggestedScales.push(`${r} major pentatonic`, `${r} major`);
 
+  // passing notes: from this note up to the next chord tone above it
+  const above = tones.map((t) => mod12(t - pc)).filter((d) => d > 0).sort((a, b) => a - b)[0] ?? 12;
+  const passing: number[] = [];
+  for (let d = 1; d < above; d++) if (ctx.pcs.has(mod12(pc + d))) passing.push(mod12(pc + d));
+  if (!passing.length && above === 2) passing.push(mod12(pc + 1)); // whole step to a chord tone: chromatic passing note
+  const tLabel = role === 'chord-tone' ? null : tensionName(rel, chord);
+  const relLabel = ['R', 'b9', '9', 'b3', '3', '11', 'b5', '5', 'b13', '13', 'b7', '7'][rel];
+  const short = role === 'chord-tone' ? `${rel === 0 ? 'root' : relLabel} · chord tone`
+    : role === 'chromatic' ? 'outside · passing'
+    : `${tLabel ?? relLabel} · ${role === 'avoid' ? 'resolve down' : 'tension'}`;
+
   return {
     noteName: name,
     role,
@@ -92,5 +121,8 @@ export function adviseNote(pc: number, ctx: ScaleContext, chordRoot: number, cho
     resolutionTargets: resolutionPcs.map((p) => spell(ctx, p)),
     resolutionPcs,
     suggestedScales,
+    tensionLabel: tLabel,
+    passingNotes: passing.map((p) => spell(ctx, p)),
+    short,
   };
 }

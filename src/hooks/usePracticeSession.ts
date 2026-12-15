@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { controller, type PracticeNoteEvent } from '../store/LiveController';
 import { liveStore, settingsStore } from '../store/AppStore';
 import { scaleCtxFor } from '../guitar/FretboardModel';
-import { advanceSequence, makePrompt, type ExerciseId, type Prompt } from '../practice/Exercises';
+import { advanceSequence, makePrompt, patternPrompt, patternSequence, type ExerciseId, type Prompt } from '../practice/Exercises';
+import { patternPositions } from '../guitar/FretboardModel';
+import { patternOptions } from '../components/ScaleSelector';
+import type { Settings } from '../store/AppStore';
 import { saveSession, type PracticeRecord } from '../practice/PracticeDb';
 import { mod12, KEY_NAMES } from '../theory/NoteUtils';
 import { degreeLabel, getScale } from '../theory/ScaleEngine';
@@ -130,7 +133,7 @@ export function usePracticeSession() {
 
   const nextPrompt = useCallback((id: ExerciseId) => {
     const s = settingsStore.get();
-    const p = makePrompt(id, scaleCtxFor(s), s.tuning);
+    const p = id === 'pattern' ? makePatternPrompt(s) : makePrompt(id, scaleCtxFor(s), s.tuning);
     setPrompt(p);
     if (p?.play) {
       ignoreUntil.current = performance.now() + p.play.length * 700 + 600;
@@ -164,7 +167,7 @@ export function usePracticeSession() {
         const p = promptRef.current;
         if (p && p.accept.length && exercise !== 'bend') {
           const pc = mod12(e.midi);
-          const okPc = p.accept.includes(pc);
+          const okPc = p.acceptMidi ? p.acceptMidi.includes(e.midi) : p.accept.includes(pc);
           const okString = p.string === undefined || positionsForMidi(e.midi, s).some((q) => q.string === p.string);
           attempts.current++;
           if (okPc && okString) {
@@ -174,7 +177,8 @@ export function usePracticeSession() {
             if (nxt) setPrompt(nxt);
             else setTimeout(() => nextPrompt(exercise), 500);
           } else {
-            setFeedback({ ok: false, text: `${midiToName(e.midi, ctx.flats)} — ${okPc ? 'right note, wrong string' : 'try again'}` });
+            const octaveOff = p.acceptMidi && p.accept.includes(pc);
+            setFeedback({ ok: false, text: `${midiToName(e.midi, ctx.flats)} — ${okPc ? 'right note, wrong string' : octaveOff ? 'right note, wrong octave' : 'try again'}` });
           }
         }
         if (exercise === 'bend') bendMax.current.max = 0;
@@ -304,4 +308,15 @@ export function usePracticeSession() {
       }
     },
   };
+}
+
+/** Pattern drill: the selected box / CAGED / 3NPS pattern (the first available one when "Full fretboard" is selected). */
+function makePatternPrompt(s: Settings): Prompt | null {
+  const size = getScale(s.scaleId, s.customScale).semitones.length;
+  const options = patternOptions(size).filter((o) => o.value !== 'full');
+  const chosen = options.find((o) => o.value === s.scalePattern) ?? options[0];
+  if (!chosen) return null;
+  const positions = patternPositions({ ...s, scalePattern: chosen.value });
+  if (!positions || positions.size < 2) return null;
+  return patternPrompt(patternSequence(positions, s.tuning), 0, scaleCtxFor(s), chosen.label);
 }

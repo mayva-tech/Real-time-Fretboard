@@ -237,6 +237,7 @@ try {
     while (performance.now() - t0 < 2600) {
       await new Promise((r) => setTimeout(r, 50));
       note ||= document.querySelector('[data-testid=perform-note]')?.textContent?.trim().replace('—', '') ?? '';
+      window.__insight ||= document.querySelector('[data-testid=insight-role]')?.textContent ?? '';
     }
     const vb = document.querySelector('[data-testid=perform-fretboard] .fb-stack svg')?.getAttribute('viewBox');
     return { before, after: stack()?.getAttribute('data-focus') ?? null, note, vb, settings: window.fretboardLive.settingsStore.get().autoFocus };
@@ -248,8 +249,32 @@ try {
   await page.waitForTimeout(100);
   const pfull = await page.$eval('[data-testid=perform-fretboard] .fb-stack', (e) => e.getAttribute('data-focus'));
   check('Performance Mode view presets switch back to the full neck', pfull === null, `focus ${pfull}`);
+  const insight = await page.evaluate(() => window.__insight);
+  check('Performance Mode explains the note over the current chord', /chord tone|tension|passing|resolve/.test(insight), insight);
   await page.click('[data-testid=perform-stop]');
   await page.click('[data-testid=nav-live]');
+
+  // Backing track (Phase 6): local file, chord timeline from the progression, synced to the assistant
+  await page.setInputFiles('[data-testid=backing-file]', wav);
+  await page.waitForFunction(() => document.querySelector('[data-testid=backing-time]')?.textContent?.includes('/ 0:11'), null, { timeout: 5000 });
+  await page.fill('[aria-label="Tempo (BPM)"]', '120'); // 2 s per chord at 4 beats
+  await page.click('[data-testid=backing-from-progression]');
+  await page.click('[data-testid=backing-play]');
+  await page.waitForTimeout(600);
+  const c1 = await page.textContent('[data-testid=backing-chord]');
+  const a1 = await page.textContent('[data-testid=improv-chord]');
+  await page.waitForTimeout(2000);
+  const c2 = await page.textContent('[data-testid=backing-chord]');
+  const a2 = await page.textContent('[data-testid=improv-chord]');
+  const btime = await page.textContent('[data-testid=backing-time]');
+  await page.click('[data-testid=backing-play]');
+  check('Backing track plays and its chord timeline drives the assistant', c1 !== '—' && c1 !== c2 && a1 === c1 && a2 === c2 && !btime.startsWith('0:00'),
+    `${c1} → ${c2} (assistant ${a1} → ${a2}), at ${btime}`);
+  await page.click('[data-testid=backing-estimate]');
+  await page.waitForFunction(() => !document.querySelector('[data-testid=backing-estimate]')?.hasAttribute('disabled'), null, { timeout: 15000 });
+  const est = await page.evaluate(() => [...document.querySelectorAll('[data-testid=backing-timeline] button')].map((b) => b.textContent).join(' '));
+  const estErr = await page.$eval('[data-testid=backing-panel]', (e) => /failed|cannot/.test(e.textContent ?? ''));
+  check('Experimental chord estimation runs on a decoded file', !estErr, `labels: ${est.slice(0, 80) || '(none: single-note test file)'}`);
 
   // Mobile layout
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

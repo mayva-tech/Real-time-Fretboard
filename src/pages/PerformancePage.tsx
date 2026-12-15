@@ -3,7 +3,8 @@ import { ExternalLink, FlaskConical, Maximize2, Mic, Minimize2, Piano, SlidersHo
 import { FretboardView } from '../components/FretboardView';
 import { InputMeter } from '../components/InputMeter';
 import { PlayingRegionBadge } from '../components/PlayingRegionBadge';
-import { useImprovTargets } from '../components/ImprovPanel';
+import { NoteInsight, useImprovTargets } from '../components/ImprovPanel';
+import { BackingTrackPanel } from '../components/BackingTrackPanel';
 import { openOverlayWindow } from '../components/FretboardToolbar';
 import { Field, Segmented, Select, Slider, Toggle } from '../components/ui';
 import { controller } from '../store/LiveController';
@@ -36,7 +37,8 @@ export function PerformancePage() {
   const viewMode = useSettings((s) => s.viewMode);
   const gateDb = useSettings((s) => s.gateDb);
   const history = useSettings((s) => s.perfHistory);
-  const { targets, chord } = useImprovTargets();
+  const showBacking = useSettings((s) => s.perfBacking);
+  const { targets, chord, window: suggestWindow } = useImprovTargets();
   const patch = useMemo(() => (chord ? { chordRootPc: chord.rootPc, chordTypeId: chord.typeId, showChord: true } : undefined), [chord]);
 
   return (
@@ -65,10 +67,11 @@ export function PerformancePage() {
       <div className="grid gap-3 lg:grid-cols-[minmax(220px,280px)_1fr]">
         <CurrentNote />
         <div className="min-w-0">
-          <FretboardView testId="perform-fretboard" toolbar={false} legend={false} onPositionClick={onFretboardClick} targets={targets} settingsPatch={patch} />
+          <FretboardView testId="perform-fretboard" toolbar={false} legend={false} onPositionClick={onFretboardClick} targets={targets} settingsPatch={patch} suggestWindow={suggestWindow} />
         </div>
       </div>
       {history && <HistoryStrip />}
+      {showBacking && <BackingTrackPanel />}
       {drawer && <SettingsDrawer onClose={() => setDrawer(false)} />}
     </div>
   );
@@ -129,6 +132,7 @@ function CurrentNote() {
   const customScale = useSettings((s) => s.customScale);
   const showScale = useSettings((s) => s.showScale);
   const tuner = useSettings((s) => s.perfTuner);
+  const insight = useSettings((s) => s.perfInsight);
   const strings = useSettings((s) => s.tuning.length);
   const active = useLive((l) => l.activeNotes);
   const trackerCents = useLive((l) => l.tracker.cents);
@@ -163,6 +167,7 @@ function CurrentNote() {
           <div className="mt-1 text-center font-mono text-[11px] text-zinc-500">{note ? `${cents >= 0 ? '+' : ''}${cents.toFixed(0)} cents` : '± cents'}</div>
         </div>
       )}
+      {insight && <NoteInsight />}
     </div>
   );
 }
@@ -243,6 +248,9 @@ function SettingsDrawer({ onClose }: { onClose: () => void }) {
         <Toggle checked={s.showScale} onChange={(v) => setSettings({ showScale: v })} label="Show scale" />
         <Toggle testId="perform-history-toggle" checked={s.perfHistory} onChange={(v) => setSettings({ perfHistory: v })} label="Note history strip" />
         <Toggle checked={s.perfTuner} onChange={(v) => setSettings({ perfTuner: v })} label="Tuner under the current note" />
+        <Toggle checked={s.perfInsight} onChange={(v) => setSettings({ perfInsight: v })} label="What the note does over the chord" />
+        <Toggle testId="perform-backing-toggle" checked={s.perfBacking} onChange={(v) => setSettings({ perfBacking: v })} label="Backing track player" />
+        <Toggle checked={s.suggestNearby} onChange={(v) => setSettings({ suggestNearby: v })} label="Suggestions only near where you play" />
         <p className="text-[11px] leading-snug text-zinc-500">Key, scale, detection and input settings are on the Live and Settings pages. Positions from audio are estimates.</p>
       </div>
     </aside>

@@ -51,6 +51,8 @@ export interface ModelInput {
   showHeat?: boolean;
   /** overrides the positionMode (e.g. practice drills) */
   modeOverride?: PositionMode;
+  /** restrict suggestion markers (targets, chord tones) to these frets — "nearby" suggestions */
+  suggestWindow?: [number, number];
 }
 
 const k = (s: number, f: number) => `${s}:${f}`;
@@ -118,6 +120,8 @@ export function computeMarkers(input: ModelInput): Marker[] {
     if (!prev || PRIORITY[m.kind] >= PRIORITY[prev.kind]) map.set(key, prev && m.kind.startsWith('live') ? { ...m, isRoot: m.isRoot ?? prev.kind === 'root' } : m);
   };
   const label = (midi: number, st: number, f: number) => labelFor(s.labelMode, midi, st, f, ctx, s);
+  const w = input.suggestWindow;
+  const near = (f: number) => !w || (f >= w[0] && f <= w[1]);
 
   // --- heatmap --------------------------------------------------------------
   if (input.showHeat && input.heat) {
@@ -149,6 +153,7 @@ export function computeMarkers(input: ModelInput): Marker[] {
     const pcs = chordPcs(s.chordRootPc, CHORD_BY_ID[s.chordTypeId]);
     for (const pc of pcs) {
       for (const p of positionsForPitchClass(pc, opts)) {
+        if (!near(p.fret)) continue;
         put({ string: p.string, fret: p.fret, midi: p.midi, kind: pc === s.chordRootPc ? 'root' : 'chord', label: label(p.midi, p.string, p.fret), intensity: 1 });
       }
     }
@@ -159,6 +164,7 @@ export function computeMarkers(input: ModelInput): Marker[] {
     for (const pc of input.targets) {
       for (const p of positionsForPitchClass(pc, opts)) {
         if (s.positionMode === 'range' && !inRange(p, s.playRange, s.capo)) continue;
+        if (!near(p.fret)) continue;
         put({ string: p.string, fret: p.fret, midi: p.midi, kind: 'target', label: label(p.midi, p.string, p.fret), intensity: 1 });
       }
     }

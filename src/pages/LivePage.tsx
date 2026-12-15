@@ -9,6 +9,7 @@ import { TabView } from '../components/TabView';
 import { ImprovPanel, useImprovTargets } from '../components/ImprovPanel';
 import { DiagnosticsPanel, SimulationPanel } from '../components/SimulationPanel';
 import { Panel, Segmented } from '../components/ui';
+import { BackingTrackPanel } from '../components/BackingTrackPanel';
 import { controller } from '../store/LiveController';
 import { liveStore, setSettings, useSettings } from '../store/AppStore';
 
@@ -44,11 +45,11 @@ function DetectionModeSelector() {
 
 export function LivePage() {
   const orientation = useSettings((s) => s.orientation);
-  const { targets, chord } = useImprovTargets();
+  const { targets, chord, window: suggestWindow } = useImprovTargets();
   const patch = useMemo(() => (chord ? { chordRootPc: chord.rootPc, chordTypeId: chord.typeId, showChord: true } : undefined), [chord]);
   const vertical = orientation === 'vertical';
 
-  const fretboard = <FretboardView onPositionClick={onFretboardClick} targets={targets} settingsPatch={patch} />;
+  const fretboard = <FretboardView onPositionClick={onFretboardClick} targets={targets} settingsPatch={patch} suggestWindow={suggestWindow} />;
 
   return (
     <div className={`grid gap-4 ${vertical ? 'lg:grid-cols-[320px_1fr_minmax(320px,400px)]' : 'lg:grid-cols-[320px_1fr]'}`}>
@@ -56,6 +57,7 @@ export function LivePage() {
         <AudioControls />
         <DetectionModeSelector />
         <Panel title="Key & scale"><ScaleSelector compact /></Panel>
+        <BackingTrackPanel />
         <SimulationPanel />
       </aside>
       {vertical ? (

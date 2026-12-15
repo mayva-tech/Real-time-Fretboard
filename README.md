@@ -25,8 +25,8 @@ npm run preview      # http://localhost:4173
 ## Tests
 
 ```bash
-npm test             # 238 unit/integration tests (Vitest, generated audio signals)
-npm run test:e2e     # 24 real-browser checks: Chrome + Playwright, guitar WAV as a fake microphone
+npm test             # 250 unit/integration tests (Vitest, generated audio signals)
+npm run test:e2e     # 27 real-browser checks: Chrome + Playwright, guitar WAV as a fake microphone
 npm run bench        # synthetic benchmarks: pipeline, fast-solo (7 200 notes), chords, chord intelligence, positions → bench-results/
 npm run lint && npm run typecheck   # what CI runs (.github/workflows/ci.yml) besides the above
 ```
@@ -72,10 +72,12 @@ npm run lint && npm run typecheck   # what CI runs (.github/workflows/ci.yml) be
 * **Multi-channel interfaces** — Input channel: Automatic (follows the channel with the guitar, never switches while a note rings), Left, Right, any input N, or stereo mix. The channel in use is shown.
 * **MIDI guitar** — press **Start MIDI** in MIDI mode: the microphone is not opened. Per-string channels, velocity, velocity-0 Note On, All Notes Off / All Sound Off, configurable pitch-bend range (±2/12/24/48), hot-unplug and reconnect.
 * **Reliability** — the analysis worker must acknowledge start-up; a watchdog detects a stalled pipeline, a suspended or closed AudioContext, or a crashed worklet. The engine restarts itself (max twice a minute), otherwise the app shows a clear error. It never shows "Listening" while detection is not running.
+* **Theory assistant** — every note is explained against the current chord (backing track, progression, detected chord, or the key's tonic): degree, chord tone or tension (9, 11, 13…), passing notes, where to resolve, compatible scales. Chord tones and resolution targets appear on the neck near where you are playing. Performance Mode shows a one-line version.
+* **Backing tracks** — open a local audio file; volume, speed (pitch kept), loop and A–B loop; a chord timeline from your progression and tempo, from your own marks, or estimated automatically (**experimental**, major/minor triads only). The current chord lights up on the neck. With a microphone, use headphones.
 * **Theory** — 18 scales + custom, pentatonic boxes, 3-notes-per-string, CAGED regions, relative/parallel keys, chord recognition with inversions/slash chords/alternatives, chord explorer, interactive circle of fifths (diatonic chords, progressions, voice-leading, secondary dominants, borrowed chords), key estimation (Krumhansl–Schmuckler, never from a single note), improvisation assistant that explains *why* a note works.
 * **Technique** — bend amount and class (¼, ½, 1, 1½), vibrato rate/depth/consistency, hammer-on/pull-off/slide estimates (labelled as estimates).
 * **Tablature** — live tab from detected notes, manual position correction, playback, export TXT / JSON / MIDI (per-string channels). Estimated vs MIDI-confirmed vs user-corrected positions are distinguished.
-* **Practice** — free improvisation, note memorisation, scale, arpeggio, chord-tone targeting, interval recognition, ear training, timing (metronome), bend accuracy, vibrato consistency; statistics, heatmap, history in IndexedDB.
+* **Practice** — free improvisation, note memorisation, scale, scale-pattern drills (pentatonic boxes, CAGED, 3-notes-per-string, exact octave), arpeggio, chord-tone targeting, interval recognition, ear training, timing (metronome), bend accuracy, vibrato consistency; statistics, heatmap, history in IndexedDB.
 * **OBS / YouTube overlay** — `?overlay=1` (options `&bg=transparent|dark|green&orientation=vertical|horizontal&from=5&to=17`). Synchronised over BroadcastChannel; the overlay never opens the microphone.
 * **Simulation mode** — clearly labelled; synthetic plucks/tones/sequences/chords/bends/vibrato are fed through the *real* detector (no microphone), plus a diagnostics panel.
 

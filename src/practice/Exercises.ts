@@ -3,12 +3,13 @@ import { diatonicChords } from '../theory/CircleOfFifths';
 import { INTERVAL_LONG, mod12 } from '../theory/NoteUtils';
 import { spell, type ScaleContext } from '../theory/ScaleEngine';
 
-export type ExerciseId = 'free' | 'note-find' | 'scale' | 'arpeggio' | 'chord-tone' | 'interval' | 'ear' | 'picking' | 'bend' | 'vibrato';
+export type ExerciseId = 'free' | 'note-find' | 'scale' | 'pattern' | 'arpeggio' | 'chord-tone' | 'interval' | 'ear' | 'picking' | 'bend' | 'vibrato';
 
 export const EXERCISES: { id: ExerciseId; label: string; description: string }[] = [
   { id: 'free', label: 'Free improvisation', description: 'Play freely in the selected key. Tracks scale compatibility, accuracy and coverage.' },
   { id: 'note-find', label: 'Fretboard note memorisation', description: 'A random note name appears — find and play it anywhere (optionally on a given string).' },
   { id: 'scale', label: 'Scale memorisation', description: 'Play the selected scale degree by degree, ascending.' },
+  { id: 'pattern', label: 'Scale pattern (box / CAGED / 3NPS)', description: 'Play the selected pattern note by note, up and back down, in the exact octave. Choose the pattern under Key & scale (pentatonic boxes, CAGED shapes, 3-notes-per-string).' },
   { id: 'arpeggio', label: 'Arpeggio practice', description: 'Play the arpeggio of a diatonic chord in order: root, 3rd, 5th, 7th.' },
   { id: 'chord-tone', label: 'Chord-tone targeting', description: 'Hit any chord tone of the displayed chord.' },
   { id: 'interval', label: 'Interval recognition', description: 'Play the requested interval above the given note.' },
@@ -31,7 +32,30 @@ export interface Prompt {
   /** for ear training: notes to play */
   play?: number[];
   sequence?: number[]; // for multi-step prompts (scale / arpeggio): remaining pcs
+  /** exact MIDI notes of a multi-step prompt (pattern drills: octave matters) */
+  midiSequence?: number[];
   step?: number;
+}
+
+/**
+ * The notes of a fretboard pattern in playing order: ascending through the pattern and
+ * back down, one entry per distinct pitch (Phase 6, §28). Positions come from
+ * patternPositions(), so boxes, CAGED and 3NPS patterns share one definition.
+ */
+export function patternSequence(positions: Set<string>, tuning: number[]): number[] {
+  const midis = [...new Set([...positions].map((k) => { const [st, f] = k.split(':').map(Number); return tuning[st] + f; }))].sort((a, b) => a - b);
+  if (midis.length < 2) return midis;
+  return [...midis, ...midis.slice(0, -1).reverse()];
+}
+
+export function patternPrompt(seq: number[], step: number, ctx: ScaleContext, label: string): Prompt {
+  const m = seq[step];
+  const up = step < Math.ceil(seq.length / 2);
+  return {
+    text: `Play ${spell(ctx, mod12(m))}${Math.floor(m / 12) - 1}`,
+    sub: `${label} · note ${step + 1} of ${seq.length} (${up ? 'up' : 'down'})`,
+    accept: [mod12(m)], acceptMidi: [m], hint: [mod12(m)], midiSequence: seq, step,
+  };
 }
 
 const rand = <T,>(a: T[]): T => a[Math.floor(Math.random() * a.length)];
@@ -84,6 +108,10 @@ export function makePrompt(id: ExerciseId, ctx: ScaleContext, tuning: number[]):
 }
 
 export function advanceSequence(p: Prompt, ctx: ScaleContext): Prompt | null {
+  if (p.midiSequence) {
+    const step = (p.step ?? 0) + 1;
+    return step < p.midiSequence.length ? patternPrompt(p.midiSequence, step, ctx, p.sub?.split(' · ')[0] ?? 'Pattern') : null;
+  }
   if (!p.sequence) return null;
   const step = (p.step ?? 0) + 1;
   if (step >= p.sequence.length) return null;

@@ -73,6 +73,8 @@ export interface Settings {
   /** performance mode: optional note history strip and tuner */
   perfHistory: boolean;
   perfTuner: boolean;
+  perfInsight: boolean;
+  perfBacking: boolean;
   // detection display
   positionMode: PositionMode;
   playRange: [number, number];
@@ -120,6 +122,10 @@ export interface Settings {
   midiChannelMap: number[]; // index = string index (0 = low), value = MIDI channel 1..16
   // improvisation
   improvEnabled: boolean;
+  /** show assistant suggestions only around the estimated playing region */
+  suggestNearby: boolean;
+  /** Live page: explain every note even without a progression or backing track */
+  explainNotes: boolean;
   progression: { rootPc: number; typeId: string }[];
   progressionBeats: number;
   progressionBpm: number;
@@ -179,6 +185,8 @@ export const DEFAULT_SETTINGS: Settings = {
   viewMode: 'full',
   perfHistory: false,
   perfTuner: true,
+  perfInsight: true,
+  perfBacking: false,
   positionMode: 'smart',
   playRange: [5, 9],
   playingStyle: 'balanced',
@@ -213,6 +221,8 @@ export const DEFAULT_SETTINGS: Settings = {
   midiBendRange: 2,
   midiChannelMap: [6, 5, 4, 3, 2, 1],
   improvEnabled: false,
+  suggestNearby: true,
+  explainNotes: false,
   progression: [
     { rootPc: 9, typeId: 'm7' },
     { rootPc: 2, typeId: 'm7' },

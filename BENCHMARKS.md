@@ -292,6 +292,23 @@ Neither improves the precision/recall balance. On these signals, the harmonic am
 
 React work per note is now about 1–2 ms. The remaining frame misses are paint/raster time in software rendering (glow filters and larger markers on the zoomed board); a GPU-composited browser should do better, but that is **not measured**. Promoting the two SVG layers mattered most on the zoomed board: the neck is no longer repainted when a marker changes.
 
+## Phase 6 — theory assistant
+
+**Chord estimation (experimental).** Unit test `phase6-theory.test.ts`. The synthetic backing track has 4 chords × 2 s (Am, F, C, G), each with a bass note and 6 harmonics, at 22.05 kHz. Result: 4/4 chords named correctly, boundaries within 0.5 s. On the e2e guitar WAV (single notes, no chords) it returns E/A labels, as expected for single notes. **No real backing tracks were measured**, so no accuracy claim is made.
+
+**Render cost of note explanations.** Same 48-note run as Phase 5, Live page, exact position mode, headless Chrome:
+
+| Live page state | FPS | Frames > 33 ms |
+|---|---|---|
+| Before Phase 6 | 57–58 | 11–16 |
+| Before Phase 6, improvisation assistant on | 42 | 87 |
+| Phase 6, explanation always on (first version) | 45–47 | 67–74 |
+| + fixed-height explanation box | 54–55 | 27–31 |
+| Phase 6 as shipped: explanations opt-in unless a progression or backing track is active | 58 | 11–13 |
+| Phase 6 as shipped, progression on | 53 | 36 |
+
+Updating the explanation text on every note cost more than the fretboard itself, because the panel's height changed and everything below it moved. The fixed-height box fixed most of it. The one-line summary in Performance Mode had no measurable cost (52 vs 51 fps).
+
 ## Not measured yet (needs a physical guitar or recordings)
 
 Real-room microphone and DI recordings, distorted guitar, acoustic guitar, bends / vibrato / slides on a real string, string/fret identification accuracy, polyphonic accuracy on real chords, memory use over long sessions, render FPS on low-end hardware. The plan (Phase 11) is a labelled dataset from user-supplied or properly licensed recordings; none is bundled.

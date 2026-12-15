@@ -20,6 +20,8 @@ export interface FretboardOverrides {
   settingsPatch?: Partial<ModelSettings>;
   hideLive?: boolean;
   heatOverride?: Record<string, number>;
+  /** only show suggestion markers (targets, chord tones) within these frets */
+  suggestWindow?: [number, number] | null;
 }
 
 /** Markers for the main fretboard from the current settings and live notes. */
@@ -41,7 +43,8 @@ export function useFretboardMarkers(o: FretboardOverrides = {}) {
         heat: o.heatOverride ?? heat,
         showHeat: o.showHeat,
         modeOverride: o.modeOverride,
+        suggestWindow: o.suggestWindow ?? undefined,
       }),
-    [ms, active, released, now, o.targets, heat, o.showHeat, o.modeOverride, o.extraActive, o.hideLive, o.heatOverride],
+    [ms, active, released, now, o.targets, heat, o.showHeat, o.modeOverride, o.extraActive, o.hideLive, o.heatOverride, o.suggestWindow],
   );
 }

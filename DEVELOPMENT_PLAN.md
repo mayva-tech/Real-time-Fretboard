@@ -144,8 +144,26 @@ Measurements are in BENCHMARKS.md (Phase 5 section).
 
 **Limitations.** Frame rates are from headless Chrome with software rendering in a container, not from real devices; low-end phones are not measured. Focus follows the *estimated* region, so wrong position estimates move the view to the wrong place (the lock overrides it). Velocity from audio is an estimate of pluck strength, not true velocity.
 
-## Phases 6–12 ⏳
-Theory assistant, backing tracks, learning mode, offline file analysis, tab editing/export, overlay heartbeat + optional WebSocket bridge, webcam, computer-vision experiments, analytics, CI (started: `.github/workflows/ci.yml`), PWA, docs.
+## Phase 6 — Real-time theory assistant ✅ (automatic chord estimation experimental)
+
+1. ✅ **Improvisation assistant (§26).** Every note is explained against one current chord (`hooks/useHarmony.ts`). The chord comes from, in order: the backing-track timeline, the progression, a chord detected from simultaneous notes, otherwise the tonic chord of the key (and the UI says which).
+   - `adviseNote` now also returns the tension name over the chord (b9, 9, #9, 11, #11, b13, 13), the passing notes up to the next chord tone, and a short label for glancing while playing ("b7 · chord tone").
+   - The prompt's example is a unit test: G over Am7 in A minor gives "minor 7th, chord tone, resolve to A or E, A minor pentatonic".
+   - On the fretboard: chord tones (blue) and resolution targets (yellow). By default they appear only within 2 frets of the estimated playing region ("nearby arpeggio positions"); this can be switched off.
+   - Performance Mode shows a one-line summary under the current note. The Live page shows the full explanation when a progression or backing track is active, or when "Explain every note" is on.
+2. ✅ **Backing tracks (§27).** `backing/BackingController.ts` + `components/BackingTrackPanel.tsx` (Live page, and a toggle in Performance Mode). It supports:
+   - a local file (anything the browser decodes), play/pause, seek, volume
+   - speed 0.5–1.25× with pitch preserved, loop and A–B loop
+   - a chord timeline from the progression at a chosen tempo, beats per chord and start offset; manual chord marks at the playback position; click to jump
+   - ⚠️ EXPERIMENTAL automatic chord estimation (`backing/ChordEstimator.ts`): chroma + major/minor triad templates + majority filter. It recovers Am–F–C–G from a synthetic track exactly; real recordings are not measured. Sevenths, sus chords and slash chords are not recognised.
+
+   The current chord drives the assistant and the fretboard. Timeline times are track time, so slowing down keeps the sync. The track plays through its own audio element and is never connected to the analysis graph, so a direct guitar input cannot pick it up. With a microphone the UI asks for headphones; the mic can still hear the speakers, and nothing in software can fully prevent that.
+3. ✅ **Learning mode (§28).** New pattern drill: the selected pentatonic box, CAGED shape or 3-notes-per-string pattern, note by note up and back down. The exact octave is required, and feedback says "right note, wrong octave". The other §28 exercises already existed (memorisation, scales, arpeggios, chord tones, intervals, ear training, picking/timing, bends, vibrato, free improvisation).
+
+**Limitations.** Explanations are rule-based music theory, not a model of style. Chord estimation is untested on real recordings. "Nearby" depends on the estimated playing region. Exercise feedback uses detected pitch and octave; the string is only checked where a prompt names one.
+
+## Phases 7–12 ⏳
+ backing tracks, learning mode, offline file analysis, tab editing/export, overlay heartbeat + optional WebSocket bridge, webcam, computer-vision experiments, analytics, CI (started: `.github/workflows/ci.yml`), PWA, docs.
 
 ## Known limitations after Phase 3
 - Position estimates are pitch + continuity heuristics fitted on synthetic fingerings; real-guitar string/fret accuracy is not measured yet.
