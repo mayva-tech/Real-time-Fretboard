@@ -18,6 +18,8 @@ Real-time guitar fretboard visualiser. The browser listens to a guitar (mic / US
 - `src/guitar/` — FretboardMapper (pitch → positions), FretboardModel (`computeMarkers`, orientation-agnostic), PositionService → PositionTracker (beam, smart mode) + PositionEstimator (V1 fallback), PlayingRegion, PositionPreferences, TimbreModel (experimental), ChordFingering (playable chord shapes), TuningManager, TechniqueDetector, TablatureGenerator.
 - `src/theory/` — NoteUtils, ScaleEngine, ChordEngine, KeyDetector, CircleOfFifths, ImprovisationEngine. Pure functions, no React, no DOM.
 - `src/analysis/` — OfflineAnalyzer (runs AudioProcessor over a decoded file, then PositionService + ChordFingering), analysisStore (Recording Analysis page state, tab undo/redo via guitar/TabEditor).
+- `src/pwa/` — service worker template (built into dist/sw.js by the plugin in vite.config.ts; precache = all dist files except vision/) and registration/update prompt. Worklet modules bypass service workers: AudioEngine loads the worklet via fetch + blob URL.
+- Docs: docs/ARCHITECTURE.md, docs/AUDIO.md — keep them in sync with architecture changes.
 - `src/video/` — Webcam (explicit-click camera, video only, tracks stopped on stop/unmount).
 - `src/vision/` — EXPERIMENTAL camera fretboard tracking: FretboardCalibration (4-point homography, fret = 1 − 2^(−f/12)), HandTracker (interface + MediaPipe, assets in public/vision via scripts/vision-assets.mjs), FingerEstimator (fingertip → fret/string ± σ), VisionFusion (positionEvidence + handHint into PositionTracker), VisionController (loop, store, calibration). Benefit measured on simulated camera data only.
 - `src/backing/` — BackingController (local backing track, own <audio> element, never connected to the analysis graph), ChordTimeline, ChordEstimator (EXPERIMENTAL).
@@ -27,10 +29,10 @@ Real-time guitar fretboard visualiser. The browser listens to a guitar (mic / US
 
 ## Commands
 - `npm run dev` → http://localhost:5173 (mic needs localhost or HTTPS)
-- `npm test` → Vitest (291 tests on feature/fretboard-live-v2 after Phase 11, all passing)
+- `npm test` → Vitest (291 tests on feature/fretboard-live-v2 after Phase 12, all passing)
 - `npm run build` → `tsc -b` (app + tests) then `vite build`. Must stay error-free.
 - `npm run bench` → synthetic pipeline benchmark; record results in BENCHMARKS.md. Track phases in DEVELOPMENT_PLAN.md.
-- `npm run test:e2e` → 43 real-browser checks (needs python3 + Chrome; `CHROME_PATH` env to override).
+- `npm run test:e2e` → 46 real-browser checks (needs python3 + Chrome; `CHROME_PATH` env to override).
 
 ## Debug
 - `?debug` exposes `window.fretboardLive = { controller, liveStore, settingsStore }`.

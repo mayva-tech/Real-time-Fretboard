@@ -116,8 +116,8 @@ export class AudioEngine {
     this.ctx = ctx;
     this.source = source;
     try {
-      const useWorklet = typeof AudioWorkletNode !== 'undefined' && !!ctx.audioWorklet;
-      if (useWorklet) await ctx.audioWorklet.addModule(`${import.meta.env.BASE_URL}worklets/capture-processor.js`);
+      let useWorklet = typeof AudioWorkletNode !== 'undefined' && !!ctx.audioWorklet;
+      if (useWorklet) useWorklet = await loadCaptureWorklet(ctx);
       this.gain = ctx.createGain();
       this.gain.gain.value = dbToGain(this.cfg.inputGainDb);
       this.hpf = ctx.createBiquadFilter();
@@ -355,4 +355,23 @@ export class AudioEngine {
 export function effectiveHighPass(userHz: number, minFreq?: number): number {
   const cap = minFreq ? minFreq * 0.85 : Infinity;
   return Math.max(10, Math.min(userHz, cap));
+}
+
+/**
+ * Load the capture worklet. Worklet module requests bypass the service worker, so the
+ * source is fetched (which the service worker serves offline) and added from a blob
+ * URL. Returns false when it cannot be loaded; the caller then uses the
+ * ScriptProcessor fallback instead of failing.
+ */
+async function loadCaptureWorklet(ctx: AudioContext): Promise<boolean> {
+  const url = `${import.meta.env.BASE_URL}worklets/capture-processor.js`;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = URL.createObjectURL(new Blob([await res.text()], { type: 'text/javascript' }));
+    try { await ctx.audioWorklet.addModule(blob); } finally { URL.revokeObjectURL(blob); }
+    return true;
+  } catch {
+    try { await ctx.audioWorklet.addModule(url); return true; } catch { return false; }
+  }
 }

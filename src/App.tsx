@@ -12,10 +12,18 @@ import { SettingsPage } from './pages/SettingsPage';
 import { useLive, liveStore, settingsStore } from './store/AppStore';
 import { controller } from './store/LiveController';
 import { visionStore } from './vision/VisionController';
+import { PwaToast } from './components/PwaToast';
+import { pwaStore } from './pwa/registerSW';
+import type { Page } from './store/AppStore';
+
+// app shortcuts (manifest) and links can open a page: ?page=practice
+const PAGES: Page[] = ['perform', 'live', 'analyze', 'scales', 'chords', 'circle', 'practice', 'history', 'settings'];
+const startPage = new URLSearchParams(location.search).get('page') as Page | null;
+if (startPage && PAGES.includes(startPage)) settingsStore.set({ page: startPage });
 
 // Read-only debugging / automated-test handle, enabled with ?debug in the URL.
 if (new URLSearchParams(location.search).has('debug')) {
-  (window as unknown as Record<string, unknown>).fretboardLive = { controller, liveStore, settingsStore, visionStore };
+  (window as unknown as Record<string, unknown>).fretboardLive = { controller, liveStore, settingsStore, visionStore, pwaStore };
 }
 
 export default function App() {
@@ -43,6 +51,7 @@ export default function App() {
       <footer className="px-4 pb-6 text-center text-[11px] text-zinc-600">
         Fretboard Live · all audio processed locally · positions derived from audio are estimates unless confirmed by a per-string MIDI guitar.
       </footer>
+      <PwaToast />
     </div>
   );
 }

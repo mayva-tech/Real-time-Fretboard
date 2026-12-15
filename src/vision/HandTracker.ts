@@ -21,11 +21,13 @@ const base = () => `${import.meta.env.BASE_URL ?? '/'}vision/`.replace(/\/\/+/g,
 export async function createMediaPipeTracker(numHands = 2): Promise<HandTracker> {
   const { FilesetResolver, HandLandmarker } = await import('@mediapipe/tasks-vision');
   const fileset = await FilesetResolver.forVisionTasks(`${base()}wasm`);
-  const modelAssetPath = `${base()}hand_landmarker.task`;
-  const head = await fetch(modelAssetPath, { method: 'HEAD' }).catch(() => null);
-  if (!head?.ok) throw new Error('The hand-tracking model is not installed. Run `npm run vision:assets` and rebuild.');
+  // fetched here (not by MediaPipe) so a missing model gives a clear message and the
+  // service worker can serve it offline after the first use
+  const res = await fetch(`${base()}hand_landmarker.task`).catch(() => null);
+  if (!res?.ok) throw new Error(res ? 'The hand-tracking model is not installed. Run `npm run vision:assets` and rebuild.' : 'The hand-tracking model could not be loaded (offline before its first use?).');
+  const modelAssetBuffer = new Uint8Array(await res.arrayBuffer());
   const opts = (delegate: 'GPU' | 'CPU') => ({
-    baseOptions: { modelAssetPath, delegate },
+    baseOptions: { modelAssetBuffer, delegate },
     runningMode: 'VIDEO' as const,
     numHands,
     minHandDetectionConfidence: 0.5,

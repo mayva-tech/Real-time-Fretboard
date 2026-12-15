@@ -463,6 +463,61 @@ try {
     } finally { await vb.close(); }
   }
 
+  // Phase 12: installable PWA — manifest + service worker, works offline, update prompt
+  {
+    const ctxP = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const pp = await ctxP.newPage();
+    const perr = [];
+    pp.on('pageerror', (e) => perr.push(e.message));
+    await pp.goto(URL + '?debug');
+    await pp.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+    await pp.reload();
+    await pp.waitForFunction(() => window.fretboardLive && !!navigator.serviceWorker.controller, null, { timeout: 8000 }).catch(() => undefined);
+    const cdpP = await ctxP.newCDPSession(pp);
+    const inst = await cdpP.send('Page.getInstallabilityErrors').catch((e) => ({ installabilityErrors: [{ errorId: String(e) }] }));
+    const man = await pp.evaluate(async () => { const m = await (await fetch('manifest.webmanifest')).json(); const ok = await Promise.all(m.icons.map((i) => fetch(i.src).then((r) => r.ok))); return { name: m.name, display: m.display, icons: ok.filter(Boolean).length, controlled: !!navigator.serviceWorker.controller }; });
+    // Playwright contexts are incognito; Chrome reports that as an installability error of the browser mode, not of the app
+    const errs = inst.installabilityErrors.map((e) => e.errorId).filter((e) => e !== 'in-incognito');
+    check('PWA: manifest, icons and service worker make the app installable', man.controlled && errs.length === 0 && man.icons === 4 && man.display === 'standalone', `controlled ${man.controlled}, ${man.icons} icons, installability errors: ${errs.join(',') || 'none'}`);
+
+    // offline: reload with no network, then analyse audio
+    await ctxP.setOffline(true);
+    await pp.reload();
+    await pp.waitForFunction(() => window.fretboardLive, null, { timeout: 8000 }).catch(() => undefined);
+    let offNotes = [];
+    if (await pp.evaluate(() => !!window.fretboardLive).catch(() => false)) {
+      await pp.evaluate(() => window.fretboardLive.controller.start('simulation'));
+      await pp.waitForTimeout(500);
+      await pp.evaluate(() => window.fretboardLive.controller.tone?.tone(196, 1.2));
+      await pp.waitForTimeout(1200);
+      offNotes = await pp.evaluate(() => window.fretboardLive.liveStore.get().history.map((h) => h.midi));
+      await pp.evaluate(() => window.fretboardLive.controller.stop());
+    }
+    const navOk = await pp.$('[data-testid=nav-settings]').then(Boolean);
+    check('PWA: opens and detects notes with the network off', navOk && offNotes.includes(55), `app loaded offline: ${navOk}; notes ${offNotes.join(',') || 'none'}`);
+    await ctxP.setOffline(false);
+
+    // update: ship a changed sw.js; the app offers "Reload to update" and switches version
+    const swFile = join(root, 'dist', 'sw.js');
+    const original = (await import('node:fs')).readFileSync(swFile, 'utf8');
+    const v0 = await pp.evaluate(() => window.fretboardLive.pwaStore.get().version);
+    try {
+      writeFileSync(swFile, original.replace(/const VERSION = "[^"]+"/, 'const VERSION = "e2e-update"'));
+      await pp.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r?.update()));
+      await pp.waitForSelector('[data-testid=pwa-update]', { timeout: 8000 }).catch(() => undefined);
+      const offered = !!(await pp.$('[data-testid=pwa-update]'));
+      if (offered) {
+        await Promise.all([pp.waitForNavigation({ timeout: 8000 }).catch(() => undefined), pp.click('[data-testid=pwa-update]')]);
+        await pp.waitForFunction(() => window.fretboardLive?.pwaStore.get().version, null, { timeout: 8000 }).catch(() => undefined);
+      }
+      const v1 = await pp.evaluate(() => window.fretboardLive?.pwaStore.get().version ?? null).catch(() => null);
+      check('PWA: a new version is offered and applied on "Reload to update"', offered && v1 === 'e2e-update' && v0 !== v1 && perr.length === 0, `offered ${offered}; version ${v0} → ${v1}${perr.length ? '; errors ' + perr.join(' | ') : ''}`);
+    } finally {
+      writeFileSync(swFile, original);
+    }
+    await ctxP.close();
+  }
+
   // Phase 11: compatibility fallback — no AudioWorklet → ScriptProcessor capture still detects notes
   const ctxNW = await browser.newContext({ viewport: { width: 1200, height: 800 } });
   await ctxNW.addInitScript(() => { delete window.AudioWorkletNode; });

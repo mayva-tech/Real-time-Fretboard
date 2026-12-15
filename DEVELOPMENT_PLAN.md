@@ -298,7 +298,49 @@ Measurements are in BENCHMARKS.md (Phase 5 section).
 - Without BroadcastChannel (very old browsers) the overlay needs the WebSocket bridge; there is no localStorage fallback.
 - The ScriptProcessor fallback cannot pick an input channel.
 
-## Phase 12 ⏳
+## Phase 12 — PWA and documentation ✅
+
+1. ✅ **Installable, offline, cached (§42).**
+   - `public/manifest.webmanifest`: standalone display, 192/512 and maskable icons rendered from the favicon, and Performance/Practice shortcuts (`?page=`).
+   - Service worker generated at build time (`src/pwa/sw-template.js` + the plugin in `vite.config.ts`). The precache list is every built file except `vision/`, and the version is a content hash.
+   - Navigations are answered with the cached app shell. `vision/` is cached on first use. New versions wait for *Reload to update*.
+   - Registration lives in `src/pwa/registerSW.ts`, with a one-time "works offline" notice, a Settings panel (offline status, version, install button) and the `?nosw` escape hatch.
+   - Fixes found by the offline test:
+     - Worklet modules bypass service workers, so the capture worklet is now fetched and loaded from a blob URL, with the ScriptProcessor fallback if that fails.
+     - The hand model is now fetched with GET (it was HEAD) and passed as a buffer, so it is cached and works offline.
+2. ✅ **Documentation (§43).**
+   - README: documentation index, install/offline section, updated architecture tree and test counts.
+   - `docs/ARCHITECTURE.md`: threads and data flow, modules, state rules, rendering, privacy, PWA, extension points.
+   - `docs/AUDIO.md`: signal path, latency budget, profiles, setup and troubleshooting.
+   - `dataset/README.md` (Phase 11).
+
+**Results.** e2e, in real Chrome:
+- Chrome reports no installability errors, except `in-incognito`, which comes from the test browser mode.
+- All 4 icons load.
+- With the network off, the app reloads, starts audio and detects G3 (55).
+- A changed `sw.js` is offered as an update and applied on click (version changed).
+- Hand tracking was also verified to start offline after a first online use (manual Playwright run).
+
+**Limitations.**
+- iOS Safari supports install through Add to Home Screen only, and its offline caching limits are stricter. Not tested on a device.
+- The first visit must be online.
+- Hosting must serve `sw.js` from the app folder; any static host does.
+
+## V2 summary
+
+All 12 phases are implemented on `feature/fretboard-live-v2`, and nothing is merged into `main`.
+
+**Experimental and labelled in the UI:**
+- polyphonic and hybrid detection
+- the chord estimator for backing tracks
+- timbre evidence
+- camera fretboard tracking
+
+**Still unmeasured** (these need a real guitar or recordings; see BENCHMARKS.md, "Not measured yet"):
+- real-guitar detection
+- string/fret accuracy
+- camera gains
+- device latency
  backing tracks, learning mode, offline file analysis, tab editing/export, overlay heartbeat + optional WebSocket bridge, webcam, computer-vision experiments, analytics, CI (started: `.github/workflows/ci.yml`), PWA, docs.
 
 ## Known limitations after Phase 3

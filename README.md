@@ -2,7 +2,17 @@
 
 Real-time guitar fretboard visualiser. Plug in (or mic up) a normal electric or acoustic guitar, press **Start Listening**, and the notes you play light up on a realistic 24-fret neck — horizontal, or vertical like a YouTube lesson overlay. Everything runs locally in the browser: no server, no paid APIs, no recordings leave your device.
 
-> **V2 in progress** on `feature/fretboard-live-v2`. Progress per phase: [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md). Measured numbers and how they were measured: [BENCHMARKS.md](BENCHMARKS.md).
+> **V2** (all 12 phases) is on `feature/fretboard-live-v2`, not merged into `main`. Progress per phase: [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md). Measured numbers and how they were measured: [BENCHMARKS.md](BENCHMARKS.md).
+
+## Documentation
+
+| Document | What it covers |
+|---|---|
+| [docs/AUDIO.md](docs/AUDIO.md) | Signal path, latency budget, detection profiles, setup tips, troubleshooting |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Threads and data flow, modules, state, rendering, privacy, offline, extension points |
+| [BENCHMARKS.md](BENCHMARKS.md) | Every measured number, how to reproduce it, what is synthetic or simulated |
+| [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) | What each V2 phase delivered and its limitations |
+| [dataset/README.md](dataset/README.md) | Benchmarking with your own recordings |
 
 ## Run it
 
@@ -20,13 +30,22 @@ npm run build        # type-checks app + tests, outputs dist/
 npm run preview      # http://localhost:4173
 ```
 
-`dist/` is static and can be hosted anywhere over **HTTPS** (microphone access needs HTTPS or localhost). The build uses relative paths, so it also works from a sub-folder.
+`dist/` is static and can be hosted anywhere over **HTTPS** (microphone access needs HTTPS or localhost). The build uses relative paths, so it also works from a sub-folder. `npm run build` first runs `scripts/vision-assets.mjs`, which copies the hand-tracking runtime and downloads its 7.8 MB model once (camera tracking only; the build still succeeds without it).
+
+### Install as an app / use offline
+
+The production build is a Progressive Web App:
+- **Install:** Chrome and Edge show an install button in the address bar, or use *Settings → App & offline use → Install app*. On iPhone or iPad, use Share → *Add to Home Screen*. It opens in its own window, with shortcuts to Performance and Practice.
+- **Offline:** after the first visit the whole app is cached, including audio analysis, practice, history and file analysis, so it works without a connection. Camera hand tracking works offline after its first use; its 22 MB of files are cached only when used.
+- **Updates:** when a new version is deployed, the app shows *A new version is ready → Reload to update*. A running session is never replaced underneath you.
+- **Not cached:** your audio, video and practice data. Those stay in the browser's own storage (see docs/ARCHITECTURE.md).
+- **Debugging:** add `?nosw` to the URL to skip the service worker.
 
 ## Tests
 
 ```bash
 npm test             # 291 unit/integration tests (Vitest, generated audio signals)
-npm run test:e2e     # 43 real-browser checks: Chrome + Playwright, guitar WAV as a fake microphone
+npm run test:e2e     # 46 real-browser checks: Chrome + Playwright, guitar WAV as a fake microphone
 npm run bench        # synthetic benchmarks: pipeline, fast-solo (7 200 notes), chords, chord intelligence, positions → bench-results/
 npm run lint && npm run typecheck   # what CI runs (.github/workflows/ci.yml) besides the above
 ```
@@ -109,13 +128,17 @@ src/
   guitar/   FretboardMapper, FretboardModel (orientation-agnostic markers), PositionEstimator, TuningManager,
             TechniqueDetector, TablatureGenerator
   theory/   NoteUtils, ScaleEngine, ChordEngine, KeyDetector, CircleOfFifths, ImprovisationEngine
-  practice/ Exercises, PracticeDb (IndexedDB)
-  store/    AppStore (settings + live state), LiveController, OverlayBridge, improvStore
+  practice/ Exercises, PracticeDb (IndexedDB), Analytics
+  analysis/ OfflineAnalyzer (recording analysis)      backing/ backing tracks, chord timeline
+  store/    AppStore (settings + live state), LiveController, OverlayBridge + OverlayProtocol, improvStore
+  pwa/      service-worker template + registration (install, offline, update prompt)
   video/    Webcam (explicit-click camera, video only)
   vision/   EXPERIMENTAL camera fretboard tracking: calibration homography, HandTracker (MediaPipe), fingertip estimates, audio-visual fusion
   components/, pages/, hooks/, utils/ (FrequencyUtils, FFT)
   tests/    Vitest suites + deterministic signal generators
-e2e/        Playwright acceptance run with a generated guitar WAV as fake microphone
+e2e/        Playwright acceptance run with a generated guitar WAV as fake microphone (+ fake camera, PWA, layouts, long run)
+bridge/     local WebSocket relay for OBS            scripts/  vision asset fetcher
+dataset/    format for your own benchmark recordings  docs/     architecture and audio guides
 ```
 
 Debug handle: open the app with `?debug` to expose `window.fretboardLive` (controller and stores).

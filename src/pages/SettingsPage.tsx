@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ExternalLink, RotateCcw } from 'lucide-react';
+import { Download, ExternalLink, RotateCcw } from 'lucide-react';
 import { Badge, Button, Field, Panel, Segmented, Select, Slider, Toggle } from '../components/ui';
 import { DEFAULT_COLORS, DEFAULT_SETTINGS, setSettings, useLive, useSettings, type NoteColors } from '../store/AppStore';
 import { STANDARD, TUNINGS, describeTuning, matchPreset } from '../guitar/TuningManager';
@@ -7,6 +7,7 @@ import { CALIBRATION_STEPS } from '../guitar/TimbreModel';
 import { midiToNoteName } from '../utils/FrequencyUtils';
 import { controller } from '../store/LiveController';
 import { compatibility } from '../audio/AudioInputManager';
+import { applyUpdate, promptInstall, pwaStore } from '../pwa/registerSW';
 import { calibrateNoiseFloor } from '../audio/Calibration';
 import { openOverlayWindow } from '../components/FretboardToolbar';
 import { bridgeStatus } from '../store/OverlayBridge';
@@ -263,6 +264,7 @@ export function SettingsPage() {
         </div>
       </Panel>
 
+      <AppInstallPanel />
       <Panel title="Browser compatibility">
         <ul className="grid gap-1 text-xs">
           {([
@@ -296,5 +298,25 @@ function OverlayLinkStatus() {
       {b.ws !== 'off' && <Badge tone={b.ws === 'open' ? 'green' : b.ws === 'connecting' ? 'amber' : 'red'}>bridge {b.ws}</Badge>}
       {b.otherTabs > 0 && <Badge tone="amber">{b.otherTabs} other app tab{b.otherTabs > 1 ? 's' : ''} broadcasting</Badge>}
     </div>
+  );
+}
+
+function AppInstallPanel() {
+  const p = useStore(pwaStore, (x) => x);
+  return (
+    <Panel title="App & offline use" testId="pwa-panel">
+      <ul className="grid gap-1 text-xs">
+        <li className="flex justify-between"><span className="text-zinc-400">Works offline</span><Badge tone={p.installed ? 'green' : 'zinc'}>{p.installed ? 'yes (cached on this device)' : p.supported ? 'after the first load' : 'not available'}</Badge></li>
+        <li className="flex justify-between"><span className="text-zinc-400">Version</span><span className="font-mono text-zinc-300" data-testid="pwa-version">{p.version ?? '—'}</span></li>
+      </ul>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {p.canInstall && <Button testId="pwa-install" variant="primary" className="!py-1 text-xs" onClick={() => void promptInstall()}><Download size={13} /> Install app</Button>}
+        {p.updateReady && <Button className="!py-1 text-xs" onClick={applyUpdate}>Reload to update</Button>}
+      </div>
+      <p className="mt-2 text-[11px] text-zinc-500">
+        Installing adds Fretboard Live to your apps and dock; it opens in its own window and runs without a connection (camera hand tracking works offline after its first use).
+        {!p.canInstall && ' If no install button shows, use your browser’s menu (Install app / Add to Home Screen).'}
+      </p>
+    </Panel>
   );
 }

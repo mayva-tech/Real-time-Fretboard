@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
+import { registerServiceWorker } from './pwa/registerSW';
 
 const isOverlay = new URLSearchParams(location.search).has('overlay') || location.hash.startsWith('#/overlay');
 
@@ -17,3 +18,4 @@ async function boot() {
   }
 }
 void boot();
+registerServiceWorker();
