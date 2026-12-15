@@ -23,14 +23,14 @@ Real-time guitar fretboard visualiser. The browser listens to a guitar (mic / US
 - `src/backing/` — BackingController (local backing track, own <audio> element, never connected to the analysis graph), ChordTimeline, ChordEstimator (EXPERIMENTAL).
 - `src/midi/` — MidiEngine (Web MIDI), MidiChannelMapper.
 - `src/store/` — AppStore (persisted `settingsStore` + non-persisted `liveStore`), LiveController (main-thread brain), OverlayBridge (BroadcastChannel + optional WebSocket to `bridge/ws-bridge.mjs`, heartbeat) + OverlayProtocol (sessions, seq, stale detection), improvStore.
-- `src/components/`, `src/pages/`, `src/hooks/`, `src/practice/`, `src/utils/` (FrequencyUtils, FFT).
+- `src/components/`, `src/pages/`, `src/hooks/`, `src/practice/` (Exercises, PracticeDb in IndexedDB, Analytics: pure session/history/export functions, measured vs estimated), `src/utils/` (FrequencyUtils, FFT).
 
 ## Commands
 - `npm run dev` → http://localhost:5173 (mic needs localhost or HTTPS)
-- `npm test` → Vitest (275 tests on feature/fretboard-live-v2 after Phase 9, all passing)
+- `npm test` → Vitest (285 tests on feature/fretboard-live-v2 after Phase 10, all passing)
 - `npm run build` → `tsc -b` (app + tests) then `vite build`. Must stay error-free.
 - `npm run bench` → synthetic pipeline benchmark; record results in BENCHMARKS.md. Track phases in DEVELOPMENT_PLAN.md.
-- `npm run test:e2e` → 39 real-browser checks (needs python3 + Chrome; `CHROME_PATH` env to override).
+- `npm run test:e2e` → 40 real-browser checks (needs python3 + Chrome; `CHROME_PATH` env to override).
 
 ## Debug
 - `?debug` exposes `window.fretboardLive = { controller, liveStore, settingsStore }`.

@@ -1,4 +1,5 @@
 import { openDB, type IDBPDatabase } from 'idb';
+import type { SessionAnalytics } from './Analytics';
 
 export interface PracticeRecord {
   id?: number;
@@ -17,6 +18,8 @@ export interface PracticeRecord {
   topDegrees: [string, number][];
   heat: Record<string, number>;
   extra?: Record<string, number | string>;
+  /** Phase 10 analytics (absent on older sessions) */
+  analytics?: SessionAnalytics;
 }
 
 let dbp: Promise<IDBPDatabase> | null = null;
@@ -42,6 +45,18 @@ export async function listSessions(): Promise<PracticeRecord[]> {
 
 export async function deleteSession(id: number): Promise<void> {
   await (await db()).delete('sessions', id);
+}
+
+export async function importSessions(rs: PracticeRecord[]): Promise<number> {
+  const d = await db();
+  const existing = new Set((await d.getAllFromIndex('sessions', 'startedAt')).map((r: PracticeRecord) => `${r.startedAt}:${r.notesDetected}`));
+  let n = 0;
+  for (const r of rs) {
+    if (existing.has(`${r.startedAt}:${r.notesDetected}`)) continue; // already here
+    await d.add('sessions', r);
+    n++;
+  }
+  return n;
 }
 
 export async function clearSessions(): Promise<void> {

@@ -242,7 +242,38 @@ Measurements are in BENCHMARKS.md (Phase 5 section).
 - The camera cannot detect pressure, so a hovering finger can mislead. That is why the evidence is capped and weighted.
 - The greedy (V1) position engine ignores the camera; only the beam tracker uses it.
 
-## Phases 10–12 ⏳
+## Phase 10 — Practice analytics ✅
+
+1. ✅ **Session analytics (§38).** `practice/Analytics.ts` `analyzeSession()` runs on every saved session and is stored as `PracticeRecord.analytics`. Older sessions still load and show "—" where data is missing. It records:
+   - notes per minute, fastest 2 s burst and median inter-onset interval
+   - string usage and neck-position bands (open, 1–4, 5–8, 9–12, 13+)
+   - the share of positions that were estimated
+   - bends (count and mean size) and notes with vibrato
+   - full scale-degree counts
+
+   The practice hook now records, per note, whether its position was estimated (a new `estimated` flag on practice note events), its maximum bend and whether it had vibrato.
+2. ✅ **History.** Range filter, weekly totals (Monday start, empty weeks shown), streak, personal records, summed heatmap, degree, string and band totals, and a two-session comparison that marks which direction is better.
+3. ✅ **Dashboard.** The *Progress & Analytics* page (replaces Performance History) shows:
+   - a weekly bar chart and six single-measure trend lines (no dual axes)
+   - bar lists for degrees, strings and positions
+   - a strings × frets heatmap in one hue
+   - hover titles on every mark, and the sessions table
+
+   Estimated values carry an **est.** tag, and records are labelled as measured or estimated.
+4. ✅ **Reports.** CSV, JSON backup with import (skips sessions that are already present) and a printable HTML report (print or save as PDF). Data stays in IndexedDB unless exported. "Clear all" asks for confirmation.
+
+**Results.**
+- 10 new unit tests.
+- e2e: a practice session saved, then the dashboard rendered with 4 records and 5 heat cells. CSV had 1 row × 18 columns. Re-importing the JSON backup added 0 duplicates.
+- Checked visually with 18 seeded sessions.
+
+**Limitations.**
+- Only Practice-page sessions are recorded; free playing on the Live page is not logged.
+- String usage, position usage, coverage and the heatmap inherit the position estimator's accuracy.
+- Bend and vibrato counts are heuristic.
+- "Fastest burst" counts detected notes, so missed or extra detections affect it.
+
+## Phases 11–12 ⏳
  backing tracks, learning mode, offline file analysis, tab editing/export, overlay heartbeat + optional WebSocket bridge, webcam, computer-vision experiments, analytics, CI (started: `.github/workflows/ci.yml`), PWA, docs.
 
 ## Known limitations after Phase 3

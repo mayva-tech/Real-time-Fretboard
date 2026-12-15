@@ -51,6 +51,8 @@ export interface PracticeNoteEvent {
   time: number; // performance.now() ms
   string?: number;
   fret?: number;
+  /** string/fret came from the position estimator (not a per-string MIDI pickup) */
+  estimated?: boolean;
   source: Source;
 }
 
@@ -859,7 +861,7 @@ class Controller {
       activeNotes: [...l.activeNotes, n], heat, pcHistogram: hist, history: [...l.history.slice(-499), item], tab: tab.slice(-2000),
       tabStart: l.recording ? tabStart : l.tabStart, sessionStart: l.sessionStart ?? performance.now(),
     });
-    this.emit({ type: 'on', midi: n.midi, cents: n.cents, freq: n.freq, time: n.start, string: pos?.string, fret: pos?.fret, source: n.source });
+    this.emit({ type: 'on', midi: n.midi, cents: n.cents, freq: n.freq, time: n.start, string: pos?.string, fret: pos?.fret, estimated: n.string === undefined, source: n.source });
     this.broadcast();
   }
 

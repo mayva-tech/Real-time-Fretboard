@@ -7,6 +7,7 @@ import { patternPositions } from '../guitar/FretboardModel';
 import { patternOptions } from '../components/ScaleSelector';
 import type { Settings } from '../store/AppStore';
 import { saveSession, type PracticeRecord } from '../practice/PracticeDb';
+import { analyzeSession } from '../practice/Analytics';
 import { mod12, KEY_NAMES } from '../theory/NoteUtils';
 import { degreeLabel, getScale } from '../theory/ScaleEngine';
 import { midiToName } from '../utils/FrequencyUtils';
@@ -19,6 +20,9 @@ export interface PracticeNote {
   inScale: boolean;
   string?: number;
   fret?: number;
+  estimated?: boolean;
+  bendCents?: number;
+  vibrato?: boolean;
 }
 
 export interface PracticeStats {
@@ -149,7 +153,7 @@ export function usePracticeSession() {
       const s = settingsStore.get();
       const ctx = scaleCtxFor(s);
       if (e.type === 'on') {
-        notes.current.push({ midi: e.midi, cents: e.cents, t: e.time, inScale: ctx.pcs.has(mod12(e.midi)), string: e.string, fret: e.fret });
+        notes.current.push({ midi: e.midi, cents: e.cents, t: e.time, inScale: ctx.pcs.has(mod12(e.midi)), string: e.string, fret: e.fret, estimated: e.estimated });
         if (e.string !== undefined) {
           const k = `${e.string}:${e.fret}`;
           setHeat((h) => ({ ...h, [k]: (h[k] ?? 0) + 1 }));
@@ -220,6 +224,12 @@ export function usePracticeSession() {
     const unsubPitch = controller.subscribePitch(() => {
       const t = liveStore.get().technique;
       if (!t) return;
+      // per-note technique for analytics (heuristic detection)
+      const last = notes.current[notes.current.length - 1];
+      if (last) {
+        if (t.bend.active) last.bendCents = Math.max(last.bendCents ?? 0, t.bend.currentCents);
+        if (t.vibrato.detected) last.vibrato = true;
+      }
       if (exercise === 'bend') bendMax.current.max = Math.max(bendMax.current.max, t.bend.currentCents);
       if (exercise === 'vibrato' && t.vibrato.detected) vib.current.samples.push({ rate: t.vibrato.rateHz, depth: t.vibrato.depthCents, cons: t.vibrato.consistency });
     });
@@ -290,6 +300,7 @@ export function usePracticeSession() {
       topDegrees: st.topDegrees,
       heat,
       extra: st.extra,
+      analytics: analyzeSession(notes.current, st.durationSec, s.tuning.length, (m) => degreeLabel(scaleCtxFor(s), mod12(m))),
     };
     try {
       setSaved(await saveSession(rec));

@@ -216,6 +216,25 @@ try {
   await page.waitForTimeout(600);
   const histText = await page.textContent('[data-testid=history]');
   check('Practice statistics recorded and saved to IndexedDB history', /Notes detected\s*5/i.test(statsText ?? '') && /Sessions\s*1/.test(histText ?? ''), (statsText ?? '').replace(/\s+/g, ' ').slice(0, 120));
+  // Analytics dashboard (Phase 10): trends, records, usage, heatmap, exports and re-import
+  const ana = await page.evaluate(() => ({
+    weekly: !!document.querySelector('[data-testid=weekly-chart] rect'),
+    records: document.querySelectorAll('[data-testid=analytics-records] li').length,
+    strings: document.querySelector('[data-testid=analytics-strings]')?.textContent ?? '',
+    heatCells: [...document.querySelectorAll('[data-testid=analytics-heat] rect')].filter((r) => !r.getAttribute('fill')?.includes('0.04')).length,
+  }));
+  const csvDl = page.waitForEvent('download');
+  await page.click('[data-testid=export-csv]');
+  const csvPath = await (await csvDl).path();
+  const csv = (await import('node:fs')).readFileSync(csvPath, 'utf8').trim().split('\n');
+  const jsonDl = page.waitForEvent('download');
+  await page.click('[data-testid=export-json]');
+  const jsonPath = await (await jsonDl).path();
+  await page.setInputFiles('[data-testid=import-json]', { name: 'backup.json', mimeType: 'application/json', buffer: (await import('node:fs')).readFileSync(jsonPath) });
+  await page.waitForSelector('[data-testid=analytics-msg]', { timeout: 3000 }).catch(() => undefined);
+  const imp = await page.textContent('[data-testid=analytics-msg]').catch(() => '');
+  check('Analytics dashboard: weekly trend, records, estimated usage, heatmap; CSV/JSON export and re-import', ana.weekly && ana.records >= 3 && /est\./.test(ana.strings) && ana.heatCells >= 1 && csv.length === 2 && csv[0].startsWith('started,') && /Imported 0 sessions \(1 already here\)/.test(imp ?? ''),
+    `${ana.records} records, ${ana.heatCells} heat cells, CSV ${csv.length - 1} row(s) × ${csv[0].split(',').length} columns; import: ${imp}`);
   await page.click('[data-testid=nav-live]');
   await page.click('[data-testid=stop-sim]');
 

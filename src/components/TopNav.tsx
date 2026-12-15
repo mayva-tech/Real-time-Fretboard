@@ -9,7 +9,7 @@ const ITEMS: { id: Page; label: string; icon: React.ComponentType<{ size?: numbe
   { id: 'chords', label: 'Chord Explorer', icon: Music2 },
   { id: 'circle', label: 'Circle of Fifths', icon: CircleDot },
   { id: 'practice', label: 'Practice', icon: Target },
-  { id: 'history', label: 'Performance History', icon: History },
+  { id: 'history', label: 'Progress & Analytics', icon: History },
   { id: 'settings', label: 'Settings', icon: SettingsIcon },
 ];
 
