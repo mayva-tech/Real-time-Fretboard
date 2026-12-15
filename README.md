@@ -2,6 +2,8 @@
 
 Real-time guitar fretboard visualiser. Plug in (or mic up) a normal electric or acoustic guitar, press **Start Listening**, and the notes you play light up on a realistic 24-fret neck — horizontal, or vertical like a YouTube lesson overlay. Everything runs locally in the browser: no server, no paid APIs, no recordings leave your device.
 
+> **V3 — AI Song-to-Guitar Tab Studio** (in progress) is on `feature/ai-song-to-tab-v3`. Milestone 1 (AI source separation) is implemented; see [V3 overview](#v3--ai-song-studio-milestone-1), [V3_DEVELOPMENT_PLAN.md](V3_DEVELOPMENT_PLAN.md) and [V3_BENCHMARKS.md](V3_BENCHMARKS.md).
+>
 > **V2** (all 12 phases) is on `feature/fretboard-live-v2`, not merged into `main`. Progress per phase: [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md). Measured numbers and how they were measured: [BENCHMARKS.md](BENCHMARKS.md).
 
 ## Documentation
@@ -13,6 +15,52 @@ Real-time guitar fretboard visualiser. Plug in (or mic up) a normal electric or 
 | [BENCHMARKS.md](BENCHMARKS.md) | Every measured number, how to reproduce it, what is synthetic or simulated |
 | [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) | What each V2 phase delivered and its limitations |
 | [dataset/README.md](dataset/README.md) | Benchmarking with your own recordings |
+| [docs/SOURCE_SEPARATION.md](docs/SOURCE_SEPARATION.md) | V3: AI stem separation, model choice and licences, quality modes, validation status |
+| [docs/AI_TRANSCRIPTION.md](docs/AI_TRANSCRIPTION.md) | V3: transcription plan for separated guitar stems (Milestone 2) |
+| [backend/README.md](backend/README.md) | V3: optional local AI backend — install, hardware, API, security |
+
+## V3 — AI Song Studio (Milestone 1)
+
+Open a complete mixed song, separate it into **vocals, drums, bass, guitar, piano and other**
+with an AI model running on your own computer, and listen to the estimated guitar stem against
+the original on one synchronised transport. Guitar transcription, tab and fretboard sync from the
+song are Milestone 2.
+
+![AI Song Studio](docs/images/ai-song-studio-mock-backend.png)
+*The studio UI during a browser test with the **mock backend** (`e2e/mock-backend.mjs`): the
+"stems" in this picture are test tones, not a real separation.*
+
+**Operating modes.** *Browser-only mode*: no backend, every V2 feature works as before.
+*Local AI mode*: the optional Python backend is running on `127.0.0.1:8765`; the studio shows the
+model, quality and processing device (CPU, NVIDIA CUDA, Apple MPS) it can use.
+
+**Set up and start** (Node 20+, Python 3.10–3.13, FFmpeg recommended):
+
+```bash
+./setup.sh            # or: ./setup.sh --cpu (CPU-only PyTorch), --no-backend, --model
+./start.sh            # backend on 127.0.0.1:8765 + web app on http://127.0.0.1:5173
+# Windows: .\setup.ps1  then  .\start.ps1
+```
+
+**Separate a song.** AI Song Studio → download the model once (button in "Local AI backend") →
+Open song (WAV, MP3, FLAC, M4A, AAC, OGG, AIFF; browser support for each varies, the backend
+decodes all of them) → pick Fast / Balanced / High quality → Separate instruments. Then use the
+presets (Original song, Guitar only, Guitar removed, No vocals, Drums and bass, Vocals and guitar),
+mute/solo/volume/pan per stem, the A/B button, drag across a waveform to loop a section, and
+download any stem as WAV.
+
+**Honest limits.** Stems are AI estimates with bleed and artefacts; every guitar in the song
+lands in one guitar stem; separation quality has **not been measured yet** (see
+V3_BENCHMARKS.md). The htdemucs_6s **weights' licence is unclear and likely non-commercial**
+(CC BY-NC, per the Demucs author). Playback speed in the studio is fixed at 100% until the
+practice tools arrive. Publishing separated stems of copyrighted songs may need the rights
+holder's permission.
+
+**Privacy.** Audio never leaves the computer: the backend binds to localhost, checks Host and
+Origin, needs a session token, and deletes job files on cancel, on request, or after 24 hours.
+
+**Tests.** `npm test`, `npm run test:e2e`, `npm run test:e2e:studio` (mock-backend UI tests +
+real-backend tests), and `cd backend && python -m pytest`.
 
 ## Run it
 

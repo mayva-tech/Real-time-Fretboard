@@ -26,3 +26,10 @@ bench-results/
 
 # hand-tracking runtime + model (scripts/vision-assets.mjs)
 public/vision/
+
+# V3 local AI backend
+backend/.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.pyc

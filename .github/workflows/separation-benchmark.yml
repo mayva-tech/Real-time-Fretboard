@@ -1,0 +1,40 @@
+name: Separation benchmark (manual, downloads model weights)
+
+# Expensive: downloads the htdemucs_6s weights (non-commercial licence, see
+# docs/SOURCE_SEPARATION.md) and runs real separations on CPU. Never part of normal CI.
+on:
+  workflow_dispatch:
+    inputs:
+      quality:
+        description: fast | balanced | high
+        default: fast
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install backend (CPU)
+        run: |
+          python -m venv backend/.venv
+          backend/.venv/bin/pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          backend/.venv/bin/pip install -r backend/requirements-dev.txt
+      - name: Download and verify the model
+        working-directory: backend
+        run: .venv/bin/python -m app.cli models download htdemucs_6s
+      - name: Real-model tests
+        working-directory: backend
+        env:
+          FRETBOARD_REAL_MODEL: '1'
+        run: .venv/bin/python -m pytest -q tests/test_real_model.py
+      - name: Synthetic separation benchmark
+        working-directory: backend
+        run: .venv/bin/python -m benchmarks.separation_bench --quality ${{ inputs.quality }} --device cpu --out ../bench-results
+      - uses: actions/upload-artifact@v4
+        with:
+          name: separation-benchmark
+          path: bench-results/separation.json

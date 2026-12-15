@@ -1,7 +1,7 @@
 {
   "name": "fretboard-live",
   "private": true,
-  "version": "1.0.0",
+  "version": "3.0.0-alpha.1",
   "type": "module",
   "scripts": {
     "predev": "node scripts/vision-assets.mjs",
@@ -15,7 +15,8 @@
     "bench": "vitest run --config vitest.bench.config.ts",
     "typecheck": "tsc -b",
     "bridge": "node bridge/ws-bridge.mjs",
-    "vision:assets": "node scripts/vision-assets.mjs"
+    "vision:assets": "node scripts/vision-assets.mjs",
+    "test:e2e:studio": "node e2e/studio.e2e.mjs"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.4.0",

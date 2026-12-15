@@ -3,6 +3,7 @@ import { useSettings } from './store/AppStore';
 import { LivePage } from './pages/LivePage';
 import { PerformancePage } from './pages/PerformancePage';
 import { AnalysisPage } from './pages/AnalysisPage';
+import { lazy, Suspense } from 'react';
 import { ScaleExplorer } from './pages/ScaleExplorer';
 import { ChordExplorer } from './pages/ChordExplorer';
 import { CirclePage } from './pages/CirclePage';
@@ -16,8 +17,11 @@ import { PwaToast } from './components/PwaToast';
 import { pwaStore } from './pwa/registerSW';
 import type { Page } from './store/AppStore';
 
+// the AI Song Studio is loaded on first use (keeps the start-up bundle unchanged)
+const SongStudioPage = lazy(() => import('./pages/SongStudioPage').then((m) => ({ default: m.SongStudioPage })));
+
 // app shortcuts (manifest) and links can open a page: ?page=practice
-const PAGES: Page[] = ['perform', 'live', 'analyze', 'scales', 'chords', 'circle', 'practice', 'history', 'settings'];
+const PAGES: Page[] = ['perform', 'live', 'studio', 'analyze', 'scales', 'chords', 'circle', 'practice', 'history', 'settings'];
 const startPage = new URLSearchParams(location.search).get('page') as Page | null;
 if (startPage && PAGES.includes(startPage)) settingsStore.set({ page: startPage });
 
@@ -40,6 +44,7 @@ export default function App() {
       <main className="mx-auto max-w-[1800px] p-3 sm:p-4">
         {page === 'perform' && <PerformancePage />}
         {page === 'live' && <LivePage />}
+        {page === 'studio' && <Suspense fallback={<div className="p-6 text-sm text-zinc-500">Loading AI Song Studio…</div>}><SongStudioPage /></Suspense>}
         {page === 'analyze' && <AnalysisPage />}
         {page === 'scales' && <ScaleExplorer />}
         {page === 'chords' && <ChordExplorer />}

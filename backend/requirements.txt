@@ -1,0 +1,13 @@
+# Fretboard Live optional AI backend. Python 3.10-3.13.
+# PyTorch: on Linux this installs the default CUDA build from PyPI. For a smaller
+# CPU-only install use:  pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+numpy>=1.26
+scipy>=1.11
+soundfile>=0.12
+torch>=2.1
+torchaudio>=2.1
+# pinned: the separation engine uses demucs.apply.apply_model(callback=...) added in 4.1
+demucs==4.1.0
