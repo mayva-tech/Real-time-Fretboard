@@ -308,6 +308,77 @@ try {
   await page.screenshot({ path: join(tmp, 'analysis.png'), fullPage: true });
   await page.click('[data-testid=nav-live]');
 
+  // Overlay link (Phase 8): heartbeat/status, a second app tab, bye on close clears the notes
+  const ostatus = await overlay.$eval('[data-testid=overlay-root]', (e) => e.dataset.status);
+  const main2 = await ctx.newPage();
+  await main2.goto(URL + '?debug');
+  await main2.waitForFunction(() => window.fretboardLive);
+  await page.waitForTimeout(2300); // a couple of heartbeats
+  const otherTabs = await page.evaluate(() => [...document.querySelectorAll('*')].length && window.fretboardLive.controller.overlay.session);
+  await page.click('[data-testid=nav-settings]');
+  const linkText = await page.textContent('[data-testid=overlay-link]');
+  check('Overlay heartbeat: overlay connected; a second app tab is detected', ostatus === 'connected' && /1 other app tab/.test(linkText ?? '') && /[1-9] overlay/.test(linkText ?? ''), `overlay ${ostatus} · ${linkText?.replace(/\s+/g, ' ')} · session ${otherTabs}`);
+  await page.click('[data-testid=nav-live]');
+  await main2.close();
+
+  // Close-down: a temporary app tab drives a fresh overlay, then closes → the overlay clears its notes
+  const ctx3 = await browser.newContext({ viewport: { width: 900, height: 700 } });
+  const app3 = await ctx3.newPage();
+  await app3.goto(URL + '?debug');
+  await app3.waitForFunction(() => window.fretboardLive);
+  const ov3 = await ctx3.newPage();
+  await ov3.goto(URL + '?overlay=1&bg=dark');
+  await app3.bringToFront();
+  await app3.evaluate(() => window.fretboardLive.settingsStore.set({ page: 'live', positionMode: 'exact', overlay: { ...window.fretboardLive.settingsStore.get().overlay, delayMs: 0 } }));
+  await app3.click('[data-testid=start-sim]');
+  await app3.waitForTimeout(400);
+  await app3.evaluate(() => window.fretboardLive.controller.tone?.tone(220, 3));
+  await ov3.waitForFunction(() => document.querySelectorAll('[data-testid=live-marker]').length > 0, null, { timeout: 4000 }).catch(() => undefined);
+  const ovMarks = await ov3.$$eval('[data-testid=live-marker]', (els) => els.length);
+  await app3.close({ runBeforeUnload: true });
+  await ov3.waitForTimeout(600);
+  const after3 = await ov3.evaluate(() => ({ marks: document.querySelectorAll('[data-testid=live-marker]').length, status: document.querySelector('[data-testid=overlay-root]').dataset.status }));
+  check('Overlay clears stale notes when the app tab closes', ovMarks > 0 && after3.marks === 0 && after3.status === 'disconnected', `${ovMarks} markers while playing → ${after3.marks} after close (${after3.status})`);
+  await ctx3.close();
+
+  // Local WebSocket bridge: an overlay in a separate browser context (like an OBS Browser Source)
+  const BPORT = 4189;
+  const bridge = spawn(process.execPath, [join(root, 'bridge/ws-bridge.mjs'), '--port', String(BPORT)], { cwd: root, stdio: 'ignore' });
+  try {
+    for (let i = 0; i < 30; i++) { if (await fetch(`http://127.0.0.1:${BPORT}/health`).then((r) => r.ok).catch(() => false)) break; await new Promise((r) => setTimeout(r, 100)); }
+    const obs = await browser.newContext({ viewport: { width: 400, height: 900 } });
+    const obsPage = await obs.newPage();
+    await obsPage.goto(`http://127.0.0.1:${BPORT}/?overlay=1&ws=auto&bg=transparent`);
+    await page.evaluate((u) => window.fretboardLive.settingsStore.set({ bridgeUrl: u, positionMode: 'exact' }), `ws://127.0.0.1:${BPORT}/ws`);
+    await obsPage.waitForFunction(() => document.querySelector('[data-testid=overlay-root]')?.dataset.ws === 'open', null, { timeout: 5000 }).catch(() => undefined);
+    await page.click('[data-testid=start-sim]');
+    await page.waitForTimeout(1200); // bridge connect + state
+    await page.evaluate(() => window.fretboardLive.controller.tone?.tone(196, 2.5));
+    await obsPage.waitForFunction(() => document.querySelectorAll('[data-testid=live-marker]').length > 0, null, { timeout: 5000 }).catch(() => undefined);
+    const viaWs = await obsPage.$$eval('[data-testid=live-marker]', (els) => els.map((e) => e.dataset.midi));
+    const obsGum = await obsPage.evaluate(() => window.__gumCalls ?? 0);
+    check('Local WebSocket bridge feeds an overlay in a separate browser (OBS Browser Source)', viaWs.includes('55') && obsGum === 0, `markers via bridge: ${viaWs.join(',') || 'none'}`);
+    await page.click('[data-testid=stop-sim]');
+    await page.evaluate(() => window.fretboardLive.settingsStore.set({ bridgeUrl: '' }));
+    await obs.close();
+  } finally { bridge.kill(); }
+
+  // Webcam panel (Phase 8): opens only on click, video only, fully released on stop
+  await page.click('[data-testid=nav-perform]');
+  await page.click('[data-testid=perform-settings]');
+  await page.click('[data-testid=perform-camera-toggle]');
+  await page.click('[aria-label="Close view settings"]');
+  const camBefore = await page.evaluate(() => !!document.querySelector('[data-testid=webcam-video]')?.srcObject);
+  await page.click('[data-testid=camera-start]');
+  await page.waitForFunction(() => (document.querySelector('[data-testid=webcam-video]')?.videoWidth ?? 0) > 0, null, { timeout: 6000 }).catch(() => undefined);
+  const cam = await page.evaluate(() => { const v = document.querySelector('[data-testid=webcam-video]'); const s = v?.srcObject; return { w: v?.videoWidth ?? 0, audio: s?.getAudioTracks().length ?? -1, mic: window.fretboardLive.controller.micActive }; });
+  const camTrack = await page.evaluate(() => { window.__camTrack = document.querySelector('[data-testid=webcam-video]')?.srcObject?.getVideoTracks()[0]; return !!window.__camTrack; });
+  await page.click('[data-testid=camera-stop]');
+  const camEnded = await page.evaluate(() => window.__camTrack?.readyState);
+  check('Webcam opens only on click, video only, and is released on stop', !camBefore && cam.w > 0 && cam.audio === 0 && !cam.mic && camTrack && camEnded === 'ended', `video ${cam.w}px wide, audio tracks ${cam.audio}, track after stop: ${camEnded}`);
+  await page.evaluate(() => window.fretboardLive.settingsStore.set({ perfCamera: false }));
+  await page.click('[data-testid=nav-live]');
+
   // Mobile layout
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await mobile.goto(URL);

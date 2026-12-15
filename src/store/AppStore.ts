@@ -138,7 +138,19 @@ export interface Settings {
     textScale: number;
     showFretNumbers: boolean;
     showScale: boolean;
+    /** Phase 8: marker size, visual delay to match video latency, chord/scale text, note trails, own fret range, hide status text */
+    noteScale: number;
+    delayMs: number;
+    showChordName: boolean;
+    trails: boolean;
+    fretRange: [number, number] | null;
+    hideStatus: boolean;
   };
+  /** webcam panel (Phase 8). Never stores whether the camera was on: it is only opened by a click. */
+  camera: { deviceId: string; resolution: string; mirror: boolean; zoom: number; panX: number; panY: number; layout: 'side' | 'stacked' | 'pip' };
+  perfCamera: boolean;
+  /** optional local WebSocket bridge for an independent OBS Browser Source (e.g. ws://localhost:8787), '' = off */
+  bridgeUrl: string;
   page: Page;
 }
 
@@ -231,7 +243,10 @@ export const DEFAULT_SETTINGS: Settings = {
   ],
   progressionBeats: 4,
   progressionBpm: 80,
-  overlay: { background: 'transparent', orientation: 'vertical', width: 360, height: 900, textScale: 1, showFretNumbers: true, showScale: true },
+  overlay: { background: 'transparent', orientation: 'vertical', width: 360, height: 900, textScale: 1, showFretNumbers: true, showScale: true, noteScale: 1, delayMs: 0, showChordName: true, trails: true, fretRange: null, hideStatus: false },
+  bridgeUrl: '',
+  camera: { deviceId: '', resolution: '720p', mirror: true, zoom: 1, panX: 0, panY: 0, layout: 'side' },
+  perfCamera: false,
   page: 'live',
 };
 
@@ -242,7 +257,7 @@ function loadSettings(): Settings {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(LS_KEY) : null;
     if (raw) {
       const parsed = JSON.parse(raw);
-      return { ...DEFAULT_SETTINGS, ...parsed, colors: { ...DEFAULT_COLORS, ...parsed.colors }, overlay: { ...DEFAULT_SETTINGS.overlay, ...parsed.overlay } };
+      return { ...DEFAULT_SETTINGS, ...parsed, colors: { ...DEFAULT_COLORS, ...parsed.colors }, overlay: { ...DEFAULT_SETTINGS.overlay, ...parsed.overlay }, camera: { ...DEFAULT_SETTINGS.camera, ...parsed.camera } };
     }
   } catch {
     /* ignore corrupt settings */

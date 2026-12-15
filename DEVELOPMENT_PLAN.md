@@ -184,7 +184,29 @@ Measurements are in BENCHMARKS.md (Phase 5 section).
 - Chord-mode analysis inherits the polyphonic detector's octave errors (Phase 4).
 - Long files are analysed on the main thread in chunks: the page stays responsive but is slower than a worker would be.
 
-## Phases 8–12 ⏳
+## Phase 8 — Overlay, OBS bridge and webcam ✅
+
+1. ✅ **Overlay (§31).**
+   - Protocol v2 (`store/OverlayProtocol.ts`): a session id per app tab, sequence numbers and a heartbeat every second.
+   - The overlay locks onto one app tab, and reports other tabs on both sides. It detects a silent tab after 3 s, or a "bye" when a tab closes, clears stale notes once, and then reconnects to the next tab it hears. `&session=` pins one tab.
+   - The overlay re-announces itself every 5 s, so Settings shows how many overlays are connected.
+   - New options: note size, own fret range, visual delay, key/chord label, note trails and hidden status text, plus double-click for full screen. Existing options (orientation, background, size, text size, colours, scale display) are kept. BroadcastChannel is unchanged as the default transport.
+2. ✅ **Independent OBS Browser Source (§32).** `bridge/ws-bridge.mjs` (`npm run bridge`) is a dependency-free WebSocket relay (RFC 6455 text frames) that also serves `dist/`, so OBS can load the overlay from it.
+   - It binds to 127.0.0.1 only and relays note events, never audio.
+   - The app connects to it when a bridge URL is set and reconnects with backoff. The overlay uses it with `&ws=auto`.
+   - The browser-only route (overlay window + Window Capture) still needs nothing extra.
+3. ✅ **Webcam (§33).** A Performance Mode panel (`video/Webcam.ts`, `components/WebcamPanel.tsx`):
+   - The camera opens only on click and is never restored after a reload. It requests video only.
+   - Camera and resolution choice, mirror, crop (zoom + pan as CSS transforms), and three layouts: side by side, stacked, or a corner inset on the fretboard.
+   - Picture-in-picture and full-screen video. All tracks stop on Stop, on closing the panel or on leaving the page, and a disconnected camera is reported.
+
+**Limitations.**
+- The bridge must be started by the user; browsers cannot open a server.
+- Delay is a fixed offset, not automatic audio/video sync.
+- Recording the video is left to OBS or a screen recorder; the app does not record video.
+- Session pinning uses an id that changes when the app tab reloads.
+
+## Phases 9–12 ⏳
  backing tracks, learning mode, offline file analysis, tab editing/export, overlay heartbeat + optional WebSocket bridge, webcam, computer-vision experiments, analytics, CI (started: `.github/workflows/ci.yml`), PWA, docs.
 
 ## Known limitations after Phase 3

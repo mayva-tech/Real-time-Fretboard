@@ -95,6 +95,7 @@ class Controller {
       navigator.mediaDevices?.addEventListener?.('devicechange', () => void this.refreshDevices());
       void this.refreshPermission();
       this.overlay.onRequestState = () => this.broadcast();
+      this.overlay.setBridge(s0.bridgeUrl || null);
     }
   }
 
@@ -337,6 +338,7 @@ class Controller {
     if (s.positionEngine !== p.positionEngine || s.positionHypotheses !== p.positionHypotheses) this.positions.configure(s.positionEngine, s.positionHypotheses);
     if (s.regionLock !== p.regionLock) this.updateRegion(s, false);
     if (s.focusNotes !== p.focusNotes) this.positions.region.confirmNotes = Math.max(1, Math.round(s.focusNotes));
+    if (s.bridgeUrl !== p.bridgeUrl && typeof window !== 'undefined') this.overlay.setBridge(s.bridgeUrl || null);
     const st = liveStore.get().input;
     const active = st.phase === 'running' || st.phase === 'initializing' || st.phase === 'error';
 
@@ -920,6 +922,7 @@ class Controller {
 
   broadcast(): void {
     const l = liveStore.get();
+    this.overlay.listening = l.listening;
     this.overlay.send(settingsStore.get(), l.activeNotes, l.released);
   }
 

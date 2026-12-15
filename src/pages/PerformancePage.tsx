@@ -5,6 +5,8 @@ import { InputMeter } from '../components/InputMeter';
 import { PlayingRegionBadge } from '../components/PlayingRegionBadge';
 import { NoteInsight, useImprovTargets } from '../components/ImprovPanel';
 import { BackingTrackPanel } from '../components/BackingTrackPanel';
+import { WebcamPanel, WebcamVideo } from '../components/WebcamPanel';
+import { stopCamera } from '../video/Webcam';
 import { openOverlayWindow } from '../components/FretboardToolbar';
 import { Field, Segmented, Select, Slider, Toggle } from '../components/ui';
 import { controller } from '../store/LiveController';
@@ -38,6 +40,10 @@ export function PerformancePage() {
   const gateDb = useSettings((s) => s.gateDb);
   const history = useSettings((s) => s.perfHistory);
   const showBacking = useSettings((s) => s.perfBacking);
+  const camera = useSettings((s) => s.perfCamera);
+  const camLayout = useSettings((s) => s.camera.layout);
+  // release the camera when the panel closes or the page is left
+  useEffect(() => { if (!camera) stopCamera(); return () => stopCamera(); }, [camera]);
   const { targets, chord, window: suggestWindow } = useImprovTargets();
   const patch = useMemo(() => (chord ? { chordRootPc: chord.rootPc, chordTypeId: chord.typeId, showChord: true } : undefined), [chord]);
 
@@ -64,12 +70,16 @@ export function PerformancePage() {
         </div>
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-[minmax(220px,280px)_1fr]">
+      {camera && camLayout === 'stacked' && <WebcamPanel />}
+      <div className={`grid gap-3 ${camera && camLayout === 'side' ? 'xl:grid-cols-[minmax(200px,240px)_minmax(0,3fr)_minmax(0,2fr)] lg:grid-cols-[minmax(200px,240px)_1fr]' : 'lg:grid-cols-[minmax(220px,280px)_1fr]'}`}>
         <CurrentNote />
-        <div className="min-w-0">
+        <div className="relative min-w-0">
           <FretboardView testId="perform-fretboard" toolbar={false} legend={false} onPositionClick={onFretboardClick} targets={targets} settingsPatch={patch} suggestWindow={suggestWindow} />
+          {camera && camLayout === 'pip' && <WebcamVideo testId="webcam-pip" className="pointer-events-none absolute bottom-3 right-3 aspect-video w-[min(34%,320px)] shadow-2xl ring-1 ring-white/20" />}
         </div>
+        {camera && camLayout === 'side' && <div className="min-w-0 lg:col-span-2 xl:col-span-1"><WebcamPanel /></div>}
       </div>
+      {camera && camLayout === 'pip' && <WebcamPanel />}
       {history && <HistoryStrip />}
       {showBacking && <BackingTrackPanel />}
       {drawer && <SettingsDrawer onClose={() => setDrawer(false)} />}
@@ -249,6 +259,7 @@ function SettingsDrawer({ onClose }: { onClose: () => void }) {
         <Toggle testId="perform-history-toggle" checked={s.perfHistory} onChange={(v) => setSettings({ perfHistory: v })} label="Note history strip" />
         <Toggle checked={s.perfTuner} onChange={(v) => setSettings({ perfTuner: v })} label="Tuner under the current note" />
         <Toggle checked={s.perfInsight} onChange={(v) => setSettings({ perfInsight: v })} label="What the note does over the chord" />
+        <Toggle testId="perform-camera-toggle" checked={s.perfCamera} onChange={(v) => setSettings({ perfCamera: v })} label="Webcam panel (camera opens only when you press its button)" />
         <Toggle testId="perform-backing-toggle" checked={s.perfBacking} onChange={(v) => setSettings({ perfBacking: v })} label="Backing track player" />
         <Toggle checked={s.suggestNearby} onChange={(v) => setSettings({ suggestNearby: v })} label="Suggestions only near where you play" />
         <p className="text-[11px] leading-snug text-zinc-500">Key, scale, detection and input settings are on the Live and Settings pages. Positions from audio are estimates.</p>

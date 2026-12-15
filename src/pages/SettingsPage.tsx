@@ -9,6 +9,8 @@ import { controller } from '../store/LiveController';
 import { compatibility } from '../audio/AudioInputManager';
 import { calibrateNoiseFloor } from '../audio/Calibration';
 import { openOverlayWindow } from '../components/FretboardToolbar';
+import { bridgeStatus } from '../store/OverlayBridge';
+import { useStore } from '../store/createStore';
 import { DEFAULT_TRACKER_PARAMS, PROFILES, PROFILE_LIST, profileSettings, type TrackerParams } from '../audio/DetectionProfiles';
 
 const TRACKER_FIELDS: [keyof TrackerParams, string, number, number, number, (v: number) => string][] = [
@@ -229,6 +231,20 @@ export function SettingsPage() {
           <Field label="Text size" hint={`${Math.round(s.overlay.textScale * 100)}%`}><Slider ariaLabel="Overlay text size" value={s.overlay.textScale} min={0.6} max={1.6} step={0.05} onChange={(v) => setSettings({ overlay: { ...s.overlay, textScale: v } })} /></Field>
           <Toggle checked={s.overlay.showFretNumbers} onChange={(v) => setSettings({ overlay: { ...s.overlay, showFretNumbers: v } })} label="Fret numbers" />
           <Toggle checked={s.overlay.showScale} onChange={(v) => setSettings({ overlay: { ...s.overlay, showScale: v } })} label="Show scale / chord background" />
+          <Field label="Note size" hint={`${Math.round(s.overlay.noteScale * 100)}%`}><Slider ariaLabel="Overlay note size" value={s.overlay.noteScale} min={0.6} max={1.8} step={0.05} onChange={(v) => setSettings({ overlay: { ...s.overlay, noteScale: v } })} /></Field>
+          <Field label="Visual delay" hint={`${s.overlay.delayMs} ms`}><Slider ariaLabel="Overlay visual delay" value={s.overlay.delayMs} min={0} max={1000} step={10} onChange={(v) => setSettings({ overlay: { ...s.overlay, delayMs: v } })} /></Field>
+          <p className="-mt-2 text-[11px] text-zinc-500">Delays the overlay so the notes line up with a camera that lags behind the audio.</p>
+          <Toggle checked={s.overlay.fretRange !== null} onChange={(v) => setSettings({ overlay: { ...s.overlay, fretRange: v ? [0, Math.min(12, s.fretCount)] : null } })} label="Own fret range (otherwise mirrors the app's view)" />
+          {s.overlay.fretRange && (
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="From fret" hint={s.overlay.fretRange[0]}><Slider ariaLabel="Overlay first fret" value={s.overlay.fretRange[0]} min={0} max={s.fretCount - 1} onChange={(v) => setSettings({ overlay: { ...s.overlay, fretRange: [v, Math.max(v + 1, s.overlay.fretRange![1])] } })} /></Field>
+              <Field label="To fret" hint={s.overlay.fretRange[1]}><Slider ariaLabel="Overlay last fret" value={s.overlay.fretRange[1]} min={1} max={s.fretCount} onChange={(v) => setSettings({ overlay: { ...s.overlay, fretRange: [Math.min(s.overlay.fretRange![0], v - 1), v] } })} /></Field>
+            </div>
+          )}
+          <Toggle checked={s.overlay.showChordName} onChange={(v) => setSettings({ overlay: { ...s.overlay, showChordName: v } })} label="Key / scale and chord name" />
+          <Toggle checked={s.overlay.trails} onChange={(v) => setSettings({ overlay: { ...s.overlay, trails: v } })} label="Note trails (previous notes fade out)" />
+          <Toggle checked={s.overlay.hideStatus} onChange={(v) => setSettings({ overlay: { ...s.overlay, hideStatus: v } })} label="Hide status messages (clean capture)" />
+          <OverlayLinkStatus />
           <p className="text-[11px] leading-relaxed text-zinc-500">
             The overlay mirrors the main app’s visible fret range, tuning, colours and live notes. It never opens the microphone.
           </p>
@@ -237,7 +253,12 @@ export function SettingsPage() {
             <li><b className="text-zinc-200">Browser Source:</b> notes travel over BroadcastChannel, which only connects pages in the <i>same</i> browser. An OBS Browser Source runs inside OBS’s own browser, so it only receives notes if Fretboard Live itself also runs inside OBS (e.g. as a Custom Browser Dock) — this depends on your OBS setup.</li>
           </ol>
           <code className="break-all rounded bg-ink-950 px-2 py-1 text-[11px] text-emerald-300">{overlayUrl}</code>
-          <p className="text-[11px] text-zinc-500">URL options: <code>&amp;bg=green|dark|transparent</code>, <code>&amp;orientation=vertical|horizontal</code>, <code>&amp;from=5&amp;to=17</code>.</p>
+          <p className="text-[11px] text-zinc-500">URL options: <code>&amp;bg=green|dark|transparent</code>, <code>&amp;orientation=vertical|horizontal</code>, <code>&amp;from=5&amp;to=17</code>, <code>&amp;delay=120</code>, <code>&amp;controls=0</code>, <code>&amp;session={controller.overlay.session}</code> (follow this tab only). Double-click the overlay for full screen.</p>
+          <Field label="Local bridge for an OBS Browser Source (optional)">
+            <input aria-label="Bridge URL" data-testid="bridge-url" type="text" placeholder="ws://127.0.0.1:8787/ws" value={s.bridgeUrl}
+              onChange={(e) => setSettings({ bridgeUrl: e.target.value.trim() })} className="rounded-lg border border-white/10 bg-ink-800 px-2.5 py-1.5 text-sm" />
+          </Field>
+          <p className="text-[11px] leading-relaxed text-zinc-500">Run <code>npm run build &amp;&amp; npm run bridge</code> on this computer, enter <code>ws://127.0.0.1:8787/ws</code> above, then use <code>http://127.0.0.1:8787/?overlay=1&amp;ws=auto&amp;bg=transparent</code> as the OBS Browser Source. The bridge only listens on this computer and relays note events, never audio. Without it, the overlay window + Window Capture works with no extra software.</p>
           <Button className="justify-self-start" onClick={() => { (window as unknown as { __fbOverlaySize: [number, number] }).__fbOverlaySize = [s.overlay.width, s.overlay.height]; openOverlayWindow(); }}><ExternalLink size={14} /> Open overlay window</Button>
         </div>
       </Panel>
@@ -257,6 +278,17 @@ export function SettingsPage() {
         </ul>
         <p className="mt-2 text-[11px] text-zinc-500">Privacy: all processing is local. Nothing is recorded or uploaded; practice statistics stay in this browser.</p>
       </Panel>
+    </div>
+  );
+}
+
+function OverlayLinkStatus() {
+  const b = useStore(bridgeStatus, (x) => x);
+  return (
+    <div className="flex flex-wrap gap-2 text-[11px]" data-testid="overlay-link">
+      <Badge tone={b.overlays ? 'green' : 'zinc'}>{b.overlays} overlay{b.overlays === 1 ? '' : 's'} connected (this browser)</Badge>
+      {b.ws !== 'off' && <Badge tone={b.ws === 'open' ? 'green' : b.ws === 'connecting' ? 'amber' : 'red'}>bridge {b.ws}</Badge>}
+      {b.otherTabs > 0 && <Badge tone="amber">{b.otherTabs} other app tab{b.otherTabs > 1 ? 's' : ''} broadcasting</Badge>}
     </div>
   );
 }

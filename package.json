@@ -11,7 +11,8 @@
     "test:e2e": "node e2e/acceptance.e2e.mjs",
     "lint": "oxlint",
     "bench": "vitest run --config vitest.bench.config.ts",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "bridge": "node bridge/ws-bridge.mjs"
   },
   "dependencies": {
     "idb": "^8.0.4",
