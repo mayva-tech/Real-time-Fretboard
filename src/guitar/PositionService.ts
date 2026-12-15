@@ -1,6 +1,6 @@
 import type { Position } from './FretboardMapper';
 import { PositionEstimator, type EstimatorContext, type RankedPosition } from './PositionEstimator';
-import { PositionTracker } from './PositionTracker';
+import { PositionTracker, type TrackerContext } from './PositionTracker';
 import { PositionPreferences } from './PositionPreferences';
 import { RegionTracker, type Region } from './PlayingRegion';
 
@@ -50,7 +50,7 @@ export class PositionService {
     return this.engine === 'beam' ? this.tracker.hand : this.greedy.hand;
   }
 
-  estimate(id: number, midi: number, ctx: EstimatorContext, time: number, legato: boolean): PositionResult {
+  estimate(id: number, midi: number, ctx: Omit<TrackerContext, 'learned'>, time: number, legato: boolean): PositionResult {
     if (this.engine === 'greedy') {
       const est = this.greedy.estimate(midi, ctx, time, legato);
       if (est.best) this.greedy.commit(est.best, time, ctx.capo);

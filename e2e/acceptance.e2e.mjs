@@ -8,7 +8,7 @@
  * Env: CHROME_PATH (default /usr/bin/google-chrome), PLAYWRIGHT_MODULE (path to playwright).
  */
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -378,6 +378,71 @@ try {
   check('Webcam opens only on click, video only, and is released on stop', !camBefore && cam.w > 0 && cam.audio === 0 && !cam.mic && camTrack && camEnded === 'ended', `video ${cam.w}px wide, audio tracks ${cam.audio}, track after stop: ${camEnded}`);
   await page.evaluate(() => window.fretboardLive.settingsStore.set({ perfCamera: false }));
   await page.click('[data-testid=nav-live]');
+
+  // Camera fretboard tracking (Phase 9, experimental): the real MediaPipe model on a real
+  // hand photo fed as Chrome's fake camera. This checks the pipeline (model → calibration →
+  // fingertip estimate → fusion), not accuracy on a real guitar (no such video is available).
+  const handJpg = join(tmp, 'hand.jpg'), handY4m = join(tmp, 'hand.y4m');
+  const gotHand = await fetch('https://storage.googleapis.com/mediapipe-assets/pointing_up.jpg').then(async (r) => {
+    if (!r.ok) return false;
+    writeFileSync(handJpg, Buffer.from(await r.arrayBuffer()));
+    execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-loop', '1', '-i', handJpg, '-vf', 'scale=-2:720,pad=1280:720:(ow-iw)/2:0:color=gray', '-t', '1', '-r', '15', '-pix_fmt', 'yuv420p', handY4m]);
+    return true;
+  }).catch(() => false);
+  if (!gotHand) console.log('SKIP  Camera fretboard tracking — hand test image or ffmpeg unavailable');
+  else {
+    const vb = await chromium.launch({ executablePath: CHROME, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${handY4m}`, `--use-file-for-fake-audio-capture=${wav}`, '--autoplay-policy=no-user-gesture-required'] });
+    try {
+      const vp = await vb.newPage({ viewport: { width: 1500, height: 950 } });
+      const verr = [];
+      vp.on('pageerror', (e) => verr.push(e.message));
+      await vp.goto(URL + '?debug');
+      await vp.waitForFunction(() => window.fretboardLive);
+      await vp.evaluate(() => window.fretboardLive.settingsStore.set({ page: 'perform', perfCamera: true, positionMode: 'smart', vision: { ...window.fretboardLive.settingsStore.get().vision, calibration: null, fusion: true } }));
+      await vp.click('[data-testid=camera-start]');
+      await vp.waitForFunction(() => (document.querySelector('[data-testid=webcam-video]')?.videoWidth ?? 0) > 0, null, { timeout: 6000 }).catch(() => undefined);
+      await vp.click('[data-testid=vision-start]');
+      await vp.waitForFunction(() => window.fretboardLive.visionStore.get().hands.length > 0, null, { timeout: 30000 }).catch(() => undefined);
+      await vp.waitForTimeout(2500); // let the fps estimate settle
+      const vs = await vp.evaluate(() => { const v = window.fretboardLive.visionStore.get(); return { status: v.status, backend: v.backend, hands: v.hands.length, fps: v.fps, ms: v.inferMs, tip: v.hands[0]?.landmarks[8], w: v.videoW, h: v.videoH }; });
+      check('Hand tracking runs locally on camera frames (MediaPipe, on-demand model)', vs.status === 'running' && vs.hands === 1, `${vs.hands} hand on a ${vs.w}×${vs.h} photo, ${vs.backend}, ${vs.fps.toFixed(1)} fps, ${vs.ms.toFixed(0)} ms/frame (headless, software rendering)`);
+      if (vs.tip) {
+        // calibrate a board so the index fingertip falls at fret ~10 on the A string (string 1)
+        const tx = vs.tip.x * vs.w, ty = vs.tip.y * vs.h;
+        const xb = 1 - Math.pow(2, -9.7 / 12); // board x of the tip (12th fret = 0.5)
+        const a = 600 * (xb / 0.5), b = 600 - a, hgt = 150;
+        const pts = [[tx - a, ty + 0.2 * hgt], [tx - a, ty - 0.8 * hgt], [tx + b, ty + 0.2 * hgt], [tx + b, ty - 0.8 * hgt]];
+        await vp.click('[data-testid=vision-calibrate]');
+        for (const [x, y] of pts) {
+          const c = await vp.evaluate(([x, y]) => { const s = document.querySelector('[data-testid=vision-overlay]'); const p = new DOMPoint(x, y).matrixTransform(s.getScreenCTM()); return { x: p.x, y: p.y }; }, [x, y]);
+          await vp.mouse.click(c.x, c.y);
+        }
+        await vp.waitForTimeout(600);
+        const est = await vp.evaluate(() => { const f = window.fretboardLive.visionStore.get().frame; const t = f?.tips.find((x) => x.finger === 'index'); return { cal: !!window.fretboardLive.settingsStore.get().vision.calibration, fret: t?.fret, str: t?.stringPos, lines: document.querySelectorAll('[data-testid=vision-overlay] line').length }; });
+        check('Guided calibration maps the fingertip onto the fretboard', est.cal && est.fret === 10 && Math.abs(est.str - 1) < 0.5 && est.lines > 20, `index fingertip → fret ${est.fret}, string ${est.str?.toFixed(2)}; ${est.lines} grid lines drawn`);
+        // fusion: G3 (196 Hz) can be played at A10, D5, open G or low-E 15
+        const playG = async () => {
+          await vp.evaluate(() => window.fretboardLive.controller.start('simulation'));
+          await vp.waitForTimeout(400);
+          await vp.evaluate(() => window.fretboardLive.controller.tone?.tone(196, 1.2));
+          await vp.waitForFunction(() => window.fretboardLive.liveStore.get().activeNotes.some((n) => n.midi === 55 && n.estimate), null, { timeout: 4000 }).catch(() => undefined);
+          const e = await vp.evaluate(() => window.fretboardLive.liveStore.get().activeNotes.find((n) => n.midi === 55)?.estimate);
+          await vp.evaluate(() => window.fretboardLive.controller.stop());
+          await vp.waitForTimeout(800);
+          return e ? `${e.string}:${e.fret}` : 'none';
+        };
+        await vp.evaluate(() => window.fretboardLive.settingsStore.set({ vision: { ...window.fretboardLive.settingsStore.get().vision, fusion: false } }));
+        const audioOnly = await playG();
+        await vp.evaluate(() => window.fretboardLive.settingsStore.set({ vision: { ...window.fretboardLive.settingsStore.get().vision, fusion: true } }));
+        const fused = await playG();
+        check('Camera evidence moves the estimated position to where the fingertip is', fused === '1:10' && audioOnly !== '1:10', `G3 audio only → string:fret ${audioOnly}; with camera → ${fused}`);
+      }
+      await vp.click('[data-testid=camera-stop]');
+      await vp.waitForTimeout(300);
+      const off = await vp.evaluate(() => window.fretboardLive.visionStore.get().status);
+      check('Tracking stops with the camera; no page errors', off === 'off' && verr.length === 0, `status ${off}${verr.length ? '; ' + verr.join(' | ') : ''}`);
+    } finally { await vb.close(); }
+  }
 
   // Mobile layout
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

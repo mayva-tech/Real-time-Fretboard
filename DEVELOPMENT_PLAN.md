@@ -206,7 +206,43 @@ Measurements are in BENCHMARKS.md (Phase 5 section).
 - Recording the video is left to OBS or a screen recorder; the app does not record video.
 - Session pinning uses an id that changes when the app tab reloads.
 
-## Phases 9–12 ⏳
+## Phase 9 — Computer vision (EXPERIMENTAL) ✅
+
+1. ✅ **Camera fretboard tracking (§34).** `vision/HandTracker.ts`: a `HandTracker` interface (extension point for other models or an OpenCV pipeline) with a MediaPipe Hand Landmarker implementation (Apache-2.0).
+   - The WebAssembly runtime and model are copied/downloaded into `public/vision/` by `scripts/vision-assets.mjs` (before `dev`/`build`, gitignored), so nothing is fetched from a CDN and frames stay on the device.
+   - The model loads only when the player presses *Start tracking*, with the GPU delegate and a CPU fallback.
+   - `vision/VisionController.ts` reads frames from a detached `<video>` of the webcam stream, throttled to a chosen rate (10–30 fps), and stops with the camera.
+   - Perspective: a planar homography (`vision/FretboardCalibration.ts`). OpenCV.js was not needed for four-point calibration.
+2. ✅ **Guided calibration (§35).** Four clicks: both outer strings at the nut and at a reference fret (5, 7, 9, 12 or 15).
+   - Frets follow the 12th-root-of-2 rule, and strings are evenly spaced between the outer ones.
+   - Bad point orders and points that are too close together are rejected with a message.
+   - The calibration rescales to another camera resolution. Recalibrate and clear buttons are provided.
+   - The calibrated grid is drawn on the video so the player can check it.
+3. ✅ **Finger position estimates (§36).** `vision/FingerEstimator.ts`:
+   - The fretting hand is the one with the most fingertips on the board.
+   - Each fingertip gets a continuous fret/string position, the fret space it would sound, and a fret/string uncertainty. The uncertainty comes from the landmark noise converted through the local board resolution, widened for fast movement (blur proxy) and for low tracker confidence (occlusion).
+   - Pressed vs hovering cannot be told apart (documented).
+4. ✅ **Audio-visual fusion (§37).** `vision/VisionFusion.ts`: audio decides the pitch, and the camera re-weights that pitch's candidate positions in the beam tracker. It works in two ways:
+   - `positionEvidence`: the log-likelihood of the nearest fingertip, with a floor for camera errors. The penalty is capped at 4, and open strings are neutral.
+   - `handHint`: the camera-observed hand centre replaces the tracker's own guess for shift costs.
+
+   Stale frames, a weak hand score or no fingertips on the board give no evidence. The freshness window adapts to the measured processing rate. Settings: on/off and camera weight (default 0.5).
+
+**Results.**
+- Simulated camera benchmark (`src/benchmarks/visionSim.ts`, BENCHMARKS.md):
+  - Live string accuracy, hand-written phrases: 66.3% → 92.5% at typical noise.
+  - Live string accuracy, generated phrases: 46.5% → 93.1% at typical noise.
+  - Still above audio-only with a 1-fret calibration error, one note of latency, 30% occlusion or an over-confident noise model.
+- Real model in Chrome (e2e): one hand found on a real hand photo used as the fake camera; calibration put the index fingertip on fret 10, string 1. With the camera, G3 moved from D-string fret 5 to A-string fret 10, as the fingertip showed.
+
+**Limitations.**
+- No guitar video with ground-truth fingerings exists in the repo. The real-world gain is unmeasured, and the simulated hand model (one finger per fret around the note) is favourable to the hand hint.
+- Throughput was 3 fps (~300 ms per frame) in headless Chrome with software rendering. Real GPUs were not measured.
+- The fretboard is assumed planar, with straight strings and no lens distortion. The calibration must be redone when the guitar or camera moves; there is no automatic neck tracking (planned extension: detect the neck and track the four calibration points).
+- The camera cannot detect pressure, so a hovering finger can mislead. That is why the evidence is capped and weighted.
+- The greedy (V1) position engine ignores the camera; only the beam tracker uses it.
+
+## Phases 10–12 ⏳
  backing tracks, learning mode, offline file analysis, tab editing/export, overlay heartbeat + optional WebSocket bridge, webcam, computer-vision experiments, analytics, CI (started: `.github/workflows/ci.yml`), PWA, docs.
 
 ## Known limitations after Phase 3

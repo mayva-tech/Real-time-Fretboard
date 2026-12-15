@@ -333,6 +333,43 @@ No offline-only gain was found, so offline uses the live settings. The string sc
 
 The other names are hurt by the detector's extra or late notes (Phase 4 limitation).
 
+## Phase 9 — audio-visual fusion (SIMULATED camera)
+
+`npm run bench` → `bench-results/vision-current.md`. There is no guitar video with known fingerings, so camera observations are **simulated** (`src/benchmarks/visionSim.ts`).
+
+How the simulation works:
+- The fretting fingertip sits on the true position.
+- The other three fingers rest one per fret around it on nearby strings.
+- Gaussian landmark noise is added, along with dropped frames and optional failures.
+
+This measures the fusion logic, not computer-vision accuracy. Beam 8, no hints. The "online" column is the live display, as a share of notes with the right string.
+
+| camera scenario | hand-written online | hand-written tab | generated online | generated tab |
+|---|---|---|---|---|
+| none (audio only) | 66.3% | 79.4% | 46.5% | 52.9% |
+| good (σ 0.25 fret / 0.35 string, 95% frames) | 92.1% | 94.8% | 94.6% | 95.5% |
+| typical (σ 0.5 / 0.7, 85% frames) | 92.5% | 94.4% | 93.1% | 94.1% |
+| poor (σ 1 / 1.2, 60% frames) | 88.0% | 89.5% | 87.5% | 89.0% |
+| typical, fretting tip occluded 30% | 89.1% | 92.1% | 91.7% | 92.6% |
+| typical, one note of latency | 83.9% | 84.3% | 78.8% | 80.1% |
+| typical, calibration off by +1 fret | 83.9% | 85.8% | 80.6% | 82.8% |
+| typical, over-confident noise model | 84.6% | 87.3% | 87.2% | 88.8% |
+
+All rows use the shipped settings: weight 0.5, with the camera hand hint.
+
+Other findings:
+- **Weight 1** was equal or worse than 0.5 when the hand hint was on.
+- **Fingertip evidence alone (no hand hint)** gains less. Typical scenario: hand-written 85.0%, generated 82.2%.
+- **An over-confident noise model without the hand hint made things worse:** hand-written 63.3%, below the 66.3% audio-only result. A camera that is trusted too much can hurt. That is why the camera's penalty is capped and its weight defaults to 0.5.
+- **Latency and calibration errors cost the most.** Recalibrate when the guitar moves.
+
+**Caveat.** The simulated hand always covers the note with one finger per fret, so the hand hint is very informative here. Real hands, real occlusion and pressing vs hovering will do worse by an unknown amount.
+
+**Real model, measured in e2e (headless Chrome, software rendering):**
+- MediaPipe Hand Landmarker found the hand in a real photo fed as the camera at 1280×720.
+- It ran at about 3 fps, roughly 300 ms per frame.
+- No GPU device has been measured yet.
+
 ## Not measured yet (needs a physical guitar or recordings)
 
 Real-room microphone and DI recordings, distorted guitar, acoustic guitar, bends / vibrato / slides on a real string, string/fret identification accuracy, polyphonic accuracy on real chords, memory use over long sessions, render FPS on low-end hardware. The plan (Phase 11) is a labelled dataset from user-supplied or properly licensed recordings; none is bundled.

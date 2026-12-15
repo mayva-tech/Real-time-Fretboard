@@ -11,10 +11,11 @@ import { HistoryPage } from './pages/HistoryPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { useLive, liveStore, settingsStore } from './store/AppStore';
 import { controller } from './store/LiveController';
+import { visionStore } from './vision/VisionController';
 
 // Read-only debugging / automated-test handle, enabled with ?debug in the URL.
 if (new URLSearchParams(location.search).has('debug')) {
-  (window as unknown as Record<string, unknown>).fretboardLive = { controller, liveStore, settingsStore };
+  (window as unknown as Record<string, unknown>).fretboardLive = { controller, liveStore, settingsStore, visionStore };
 }
 
 export default function App() {

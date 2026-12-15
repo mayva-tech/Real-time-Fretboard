@@ -25,8 +25,8 @@ npm run preview      # http://localhost:4173
 ## Tests
 
 ```bash
-npm test             # 263 unit/integration tests (Vitest, generated audio signals)
-npm run test:e2e     # 35 real-browser checks: Chrome + Playwright, guitar WAV as a fake microphone
+npm test             # 275 unit/integration tests (Vitest, generated audio signals)
+npm run test:e2e     # 39 real-browser checks: Chrome + Playwright, guitar WAV as a fake microphone
 npm run bench        # synthetic benchmarks: pipeline, fast-solo (7 200 notes), chords, chord intelligence, positions → bench-results/
 npm run lint && npm run typecheck   # what CI runs (.github/workflows/ci.yml) besides the above
 ```
@@ -82,6 +82,7 @@ npm run lint && npm run typecheck   # what CI runs (.github/workflows/ci.yml) be
 * **OBS / YouTube overlay** — `?overlay=1` (options `&bg=transparent|dark|green&orientation=vertical|horizontal&from=5&to=17&delay=120&controls=0&session=…`). Note size, own fret range, visual delay (to match a lagging camera), key/chord label, note trails, hidden status text, double-click for full screen. The app sends a heartbeat: a closed or frozen app tab is detected within 3 s and the overlay clears its notes, then reconnects; with several app tabs open the overlay follows one and says so. The overlay never opens the microphone.
 * **Local bridge for OBS Browser Sources** (optional) — `npm run build && npm run bridge` starts a tiny dependency-free relay on `127.0.0.1:8787` that also serves the app. Set the bridge URL in Settings → Overlay, then use `http://127.0.0.1:8787/?overlay=1&ws=auto&bg=transparent` as the Browser Source. Only note events pass through it, never audio, and it only listens on this computer.
 * **Webcam panel** (Performance Mode) — opens the camera only when you press its button (video only), camera and resolution choice, mirror, crop, side-by-side / stacked / corner layouts, picture-in-picture and full-screen video, for lesson recordings with your real guitar next to the virtual neck.
+* **Fretboard tracking from the camera (EXPERIMENTAL)** — on the webcam panel: hand landmarks from MediaPipe Hand Landmarker running locally (model and WebAssembly are served by the app itself, loaded only when you press *Start tracking*; frames are never stored or sent), a 4-click guided calibration (nut and a reference fret, both outer strings), the calibrated frets/strings drawn on the video so you can check them, each fingertip's estimated fret and string with an uncertainty circle, and optional fusion: audio decides the pitch, the camera re-weights *where* on the neck it is. `npm run vision:assets` (run automatically before `dev`/`build`) fetches the 7.8 MB hand model once.
 * **Simulation mode** — clearly labelled; synthetic plucks/tones/sequences/chords/bends/vibrato are fed through the *real* detector (no microphone), plus a diagnostics panel.
 
 ## Honest limitations
@@ -91,6 +92,7 @@ npm run lint && npm run typecheck   # what CI runs (.github/workflows/ci.yml) be
 * Hammer-on / pull-off / slide labels from audio are heuristics.
 * Every "confidence" in the UI is a heuristic score (pitch clarity × stability, relative polyphonic salience, position-estimator score). None is a calibrated probability.
 * "USB audio" vs "Microphone" is guessed from the device name; browsers do not report the connection type.
+* Camera fretboard tracking is experimental. Its benefit was measured on **simulated** camera observations only (BENCHMARKS.md, Phase 9); no guitar video with known fingerings has been tested. The camera cannot tell a pressed finger from a hovering one, needs recalibration when the guitar or camera moves, and in headless software rendering processed only ~3 frames/s (a GPU is expected to be much faster, not measured).
 * OBS Browser Sources run in OBS's own browser: they receive notes through the optional local bridge (`npm run bridge`). Without it, Window Capture of the overlay window (green/dark background) is the route.
 
 ## Architecture
@@ -106,6 +108,8 @@ src/
   theory/   NoteUtils, ScaleEngine, ChordEngine, KeyDetector, CircleOfFifths, ImprovisationEngine
   practice/ Exercises, PracticeDb (IndexedDB)
   store/    AppStore (settings + live state), LiveController, OverlayBridge, improvStore
+  video/    Webcam (explicit-click camera, video only)
+  vision/   EXPERIMENTAL camera fretboard tracking: calibration homography, HandTracker (MediaPipe), fingertip estimates, audio-visual fusion
   components/, pages/, hooks/, utils/ (FrequencyUtils, FFT)
   tests/    Vitest suites + deterministic signal generators
 e2e/        Playwright acceptance run with a generated guitar WAV as fake microphone

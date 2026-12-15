@@ -26,6 +26,8 @@ export type Engine = 'greedy' | { width: number; weights?: import('../guitar/Pos
 export interface ScoreOptions {
   correctFirst?: boolean;
   region?: boolean;
+  /** per-note extra evidence (simulated camera); beam engine only */
+  evidence?: (i: number) => { positionEvidence: (p: { string: number; fret: number }) => number; handHint?: number } | null;
 }
 
 export function scorePhrase(p: Phrase, engine: Engine, opts: ScoreOptions = {}): PositionScore {
@@ -48,8 +50,9 @@ export function scorePhrase(p: Phrase, engine: Engine, opts: ScoreOptions = {}):
     }
   } else {
     const t = new PositionTracker({ width: engine.width, window: 1e9, weights: engine.weights });
-    for (const n of p.notes) {
-      const r = t.push(n.midi, ctx, n.time, n.legato);
+    for (const [i, n] of p.notes.entries()) {
+      const ev = opts.evidence?.(i) ?? null;
+      const r = t.push(n.midi, ev ? { ...ctx, ...ev } : ctx, n.time, n.legato);
       rewrites += r.refined.length;
       let pos = r.best ? { string: r.best.string, fret: r.best.fret } : { string: -1, fret: -1 };
       if (!corrected && pos.string !== n.string) {

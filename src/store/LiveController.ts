@@ -1,4 +1,5 @@
 import { AudioEngine, type EngineConfig, type EngineFault, type FrameMessage } from '../audio/AudioEngine';
+import { currentVisionContext } from '../vision/VisionController';
 import type { NoteEvent, NoteOnEvent } from '../audio/NoteTracker';
 import type { PolyNote } from '../audio/PolyphonicDetector';
 import type { FusedNote } from '../audio/HybridFusion';
@@ -813,7 +814,8 @@ class Controller {
         liveStore.set({ timbreSamples: this.timbre.samples.length, timbreCapture: null });
       }
       const evidence = s.timbreEvidence && timbre ? this.timbre.evidence(midi, timbre, s.tuning.length) : null;
-      const est = this.positions.estimate(note.id, midi, { ...this.positionContext(s), ...(evidence ? { stringEvidence: evidence } : {}) }, audioTime, legato);
+      const camera = currentVisionContext(s.capo);
+      const est = this.positions.estimate(note.id, midi, { ...this.positionContext(s), ...(evidence ? { stringEvidence: evidence } : {}), ...(camera ?? {}) }, audioTime, legato);
       if (est.best) {
         note.estimate = {
           string: est.best.string, fret: est.best.fret, probability: est.best.probability,

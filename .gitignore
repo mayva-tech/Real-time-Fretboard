@@ -23,3 +23,6 @@ dist-ssr
 *.sln
 *.sw?
 bench-results/
+
+# hand-tracking runtime + model (scripts/vision-assets.mjs)
+public/vision/

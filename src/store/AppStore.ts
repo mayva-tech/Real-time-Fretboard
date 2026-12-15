@@ -11,6 +11,7 @@ import { STANDARD } from '../guitar/TuningManager';
 import type { InputChannel } from '../audio/AudioEngine';
 import type { ProfileId, TrackerParams } from '../audio/DetectionProfiles';
 import { INITIAL_INPUT_STATE, type InputState } from './InputStateMachine';
+import type { FretboardCalibration } from '../vision/FretboardCalibration';
 
 // ----------------------------------------------------------------------------
 // Persisted settings
@@ -149,6 +150,11 @@ export interface Settings {
   /** webcam panel (Phase 8). Never stores whether the camera was on: it is only opened by a click. */
   camera: { deviceId: string; resolution: string; mirror: boolean; zoom: number; panX: number; panY: number; layout: 'side' | 'stacked' | 'pip' };
   perfCamera: boolean;
+  /**
+   * Camera fretboard tracking (Phase 9, experimental). Never starts by itself: the
+   * player turns it on with the camera open. `fusion` lets it re-weight positions.
+   */
+  vision: { calibration: FretboardCalibration | null; refFret: number; fusion: boolean; weight: number; maxFps: number; showOverlay: boolean };
   /** optional local WebSocket bridge for an independent OBS Browser Source (e.g. ws://localhost:8787), '' = off */
   bridgeUrl: string;
   page: Page;
@@ -247,6 +253,7 @@ export const DEFAULT_SETTINGS: Settings = {
   bridgeUrl: '',
   camera: { deviceId: '', resolution: '720p', mirror: true, zoom: 1, panX: 0, panY: 0, layout: 'side' },
   perfCamera: false,
+  vision: { calibration: null, refFret: 12, fusion: true, weight: 0.5, maxFps: 20, showOverlay: true },
   page: 'live',
 };
 
@@ -257,7 +264,7 @@ function loadSettings(): Settings {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(LS_KEY) : null;
     if (raw) {
       const parsed = JSON.parse(raw);
-      return { ...DEFAULT_SETTINGS, ...parsed, colors: { ...DEFAULT_COLORS, ...parsed.colors }, overlay: { ...DEFAULT_SETTINGS.overlay, ...parsed.overlay }, camera: { ...DEFAULT_SETTINGS.camera, ...parsed.camera } };
+      return { ...DEFAULT_SETTINGS, ...parsed, colors: { ...DEFAULT_COLORS, ...parsed.colors }, overlay: { ...DEFAULT_SETTINGS.overlay, ...parsed.overlay }, camera: { ...DEFAULT_SETTINGS.camera, ...parsed.camera }, vision: { ...DEFAULT_SETTINGS.vision, ...parsed.vision } };
     }
   } catch {
     /* ignore corrupt settings */

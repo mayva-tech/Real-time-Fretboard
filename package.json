@@ -4,7 +4,9 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/vision-assets.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/vision-assets.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
@@ -12,9 +14,11 @@
     "lint": "oxlint",
     "bench": "vitest run --config vitest.bench.config.ts",
     "typecheck": "tsc -b",
-    "bridge": "node bridge/ws-bridge.mjs"
+    "bridge": "node bridge/ws-bridge.mjs",
+    "vision:assets": "node scripts/vision-assets.mjs"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "^1.4.0",
     "idb": "^8.0.4",
     "lucide-react": "^1.92.0",
     "pitchy": "^4.1.0",

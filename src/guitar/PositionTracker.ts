@@ -24,6 +24,10 @@ export interface TrackerContext extends EstimatorContext {
   learned?: (midi: number, p: Position, hand: number | null) => number;
   /** optional per-string evidence (e.g. timbre), natural-log likelihood per string index */
   stringEvidence?: number[];
+  /** optional per-position evidence (e.g. camera fingertips), natural-log likelihood ≤ 0 */
+  positionEvidence?: (p: Position) => number;
+  /** observed fretting-hand centre (fret), e.g. from the camera; replaces the tracker's own guess for shift costs */
+  handHint?: number;
 }
 
 export interface TrackerParams {
@@ -279,8 +283,10 @@ function defaultCenter(ctx: TrackerContext): number {
 function transitionCost(h: Hyp, p: Position, o: Obs, w: CostWeights): number {
   const { ctx } = o;
   const gap = o.time - h.lastTime;
-  const memory = memoryFor(gap);
-  const center = h.hand ?? defaultCenter(ctx);
+  const hint = ctx.handHint !== undefined && Number.isFinite(ctx.handHint) ? ctx.handHint : null;
+  const center = hint ?? h.hand ?? defaultCenter(ctx);
+  // an observed hand position is not forgotten during a pause
+  const memory = hint !== null ? 1 : memoryFor(gap);
   const open = p.fret === ctx.capo;
   let c = 0;
   if (!open) {
@@ -312,6 +318,7 @@ function emissionCost(p: Position, h: Hyp, o: Obs): number {
     const max = Math.max(...ev);
     c += Math.min(3, max - ev[p.string]); // log-likelihood gap, capped: timbre is supporting evidence only
   }
+  if (ctx.positionEvidence) c += Math.min(4, -ctx.positionEvidence(p)); // capped: the camera can be wrong
   return c;
 }
 

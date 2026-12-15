@@ -7,6 +7,7 @@ import { NoteInsight, useImprovTargets } from '../components/ImprovPanel';
 import { BackingTrackPanel } from '../components/BackingTrackPanel';
 import { WebcamPanel, WebcamVideo } from '../components/WebcamPanel';
 import { stopCamera } from '../video/Webcam';
+import { disposeVision } from '../vision/VisionController';
 import { openOverlayWindow } from '../components/FretboardToolbar';
 import { Field, Segmented, Select, Slider, Toggle } from '../components/ui';
 import { controller } from '../store/LiveController';
@@ -43,7 +44,7 @@ export function PerformancePage() {
   const camera = useSettings((s) => s.perfCamera);
   const camLayout = useSettings((s) => s.camera.layout);
   // release the camera when the panel closes or the page is left
-  useEffect(() => { if (!camera) stopCamera(); return () => stopCamera(); }, [camera]);
+  useEffect(() => { if (!camera) stopCamera(); return () => { stopCamera(); disposeVision(); }; }, [camera]);
   const { targets, chord, window: suggestWindow } = useImprovTargets();
   const patch = useMemo(() => (chord ? { chordRootPc: chord.rootPc, chordTypeId: chord.typeId, showChord: true } : undefined), [chord]);
 
