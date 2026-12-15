@@ -65,6 +65,14 @@ export interface CostWeights {
 
 export const LEGACY_WEIGHTS: CostWeights = { reach: 2, shift: 0.9, distance: 0.08, stringChange: 0.25, legatoSameString: 1.2, follow: 0.45, openHigh: 0.8 };
 export const DEFAULT_WEIGHTS: CostWeights = { reach: 2, shift: 1.2, distance: 0, stringChange: 0, legatoSameString: 2, follow: 0.25, openHigh: 0.8 };
+/**
+ * Used while the player has locked a playing region (ctx.range). Inside a known region
+ * the question is no longer "which position" but "which string within it", so string
+ * changes and distance from the hand matter again. Fitted by grid search on the
+ * generated corpus with the region locked; checked on the hand-written phrases
+ * (BENCHMARKS.md, Phase 3 follow-up).
+ */
+export const REGION_WEIGHTS: CostWeights = { reach: 2, shift: 0.9, distance: 0.04, stringChange: 0.1, legatoSameString: 2, follow: 0.45, openHigh: 0.8 };
 
 interface Obs {
   midi: number;
@@ -209,7 +217,7 @@ export class PositionTracker {
     const out: Hyp[] = [];
     for (const h of beam) {
       for (const p of cands) {
-        const w = this.params.weights ?? DEFAULT_WEIGHTS;
+        const w = this.params.weights ?? (ctx.range ? REGION_WEIGHTS : DEFAULT_WEIGHTS);
         const c = transitionCost(h, p, o, w) + emissionCost(p, h, o);
         out.push({ pos: p, hand: nextHand(h, p, o.time, ctx.capo, w), lastTime: o.time, cost: h.cost + c, path: [...h.path, p] });
       }

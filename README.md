@@ -44,7 +44,7 @@ The production build is a Progressive Web App:
 ## Tests
 
 ```bash
-npm test             # 291 unit/integration tests (Vitest, generated audio signals)
+npm test             # 292 unit/integration tests (Vitest, generated audio signals)
 npm run test:e2e     # 46 real-browser checks: Chrome + Playwright, guitar WAV as a fake microphone
 npm run bench        # synthetic benchmarks: pipeline, fast-solo (7 200 notes), chords, chord intelligence, positions → bench-results/
 npm run lint && npm run typecheck   # what CI runs (.github/workflows/ci.yml) besides the above

@@ -91,7 +91,24 @@ Numbers are in BENCHMARKS.md: the position benchmark has 13 hand-written phrases
 Limitations:
 - Pitch alone cannot tell the same phrase played in two positions apart. Without a hint, online accuracy stays near 46–66%. One correction or a region lock gives 77–92%.
 - The fitted weights come from synthetic phrases. They need re-fitting on real labelled playing (Phase 11 dataset).
-- With a region locked, the beam's live display is 3 points below V1 on the hand-written set.
+- With a region locked, the beam's live display was 3 points below V1 on the hand-written set. Fixed in the follow-up below.
+
+### Phase 3 follow-up (after Phase 12)
+
+- ✅ **Region-locked weights.** `REGION_WEIGHTS` are used whenever a playing region is locked. Inside a known region, string changes and distance from the hand matter again. They were fitted by grid search (80 sets) on the generated corpus and checked on the hand-written phrases.
+- **Live string accuracy with a locked region:**
+
+  | Phrases | Before | After | V1 |
+  |---|---|---|---|
+  | Generated | 81.8% | 84.6% | 82.4% |
+  | Hand-written | 88.8% | 91.4% | 92.1% |
+
+  Tab accuracy: 91.8% hand-written, 85.5% generated. A regression test keeps the beam above V1 on the generated phrases with the region locked.
+- ⚠️ **No-hint live accuracy is at its ceiling.** Two things were tried; neither raised the live guess:
+  - a "position span" cost (one finger per fret over the last 3–5 notes), 16 variants
+  - about 80 weight sets
+
+  The same melody can be played in several positions with identical pitches, so a live (causal) guess cannot know which one before later notes arrive. The tab, which can use later notes, does better (79% vs 66% hand-written). Real gains here need extra information: one correction, a region lock, the camera, timbre, or a MIDI pickup.
 
 ## Phase 4 — Polyphonic chord intelligence ✅ (detector gain not achieved; documented)
 

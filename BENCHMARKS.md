@@ -220,6 +220,17 @@ Reading:
 - String-timbre evidence. The calibration and model exist but are experimental and off by default. Synthetic plucks cannot show whether real strings differ enough, so this needs recordings from a real guitar.
 - Region-change smoothness on real playing.
 
+### Phase 3 follow-up — region-locked weights
+
+The setup is beam 8 with the playing region locked, scored on the live (online) display. With `REGION_WEIGHTS`:
+
+| Corpus | Before | After | V1 greedy |
+|---|---|---|---|
+| Hand-written | 88.8% | 91.4% | 92.1% |
+| Generated | 81.8% | 84.6% | 82.4% |
+
+The no-hint and first-note-corrected rows are unchanged, because they use the default weights. A span cost and a further weight sweep did not improve the no-hint live display. See DEVELOPMENT_PLAN.md for the reasons.
+
 ## Phase 4 — chord intelligence benchmark (§18–20)
 
 `npm run bench` → `bench-results/chord-intel-<label>.md` (`chord-intel.bench.test.ts`, voicings in `chordCorpus.ts`).

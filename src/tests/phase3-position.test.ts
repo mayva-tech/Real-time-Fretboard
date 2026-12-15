@@ -269,3 +269,15 @@ describe('LiveController position features', () => {
     expect(liveStore.get().chordShape).toBeNull();
   });
 });
+
+describe('Phase 3 follow-up: region-locked weights', () => {
+  it('with a locked region the beam beats V1 on the generated corpus and stays within a point on the hand-written one', () => {
+    const rate = (ps: Parameters<typeof scorePhrase>[0][], eng: Parameters<typeof scorePhrase>[1]) => {
+      const s = sumPosition(ps.map((p) => scorePhrase(p, eng, { region: true })));
+      return s.online / s.notes;
+    };
+    const gen = generatedPhrases(60);
+    expect(rate(gen, { width: 8 })).toBeGreaterThan(rate(gen, 'greedy'));
+    expect(rate(HAND_WRITTEN, { width: 8 })).toBeGreaterThan(rate(HAND_WRITTEN, 'greedy') - 0.01);
+  });
+});
