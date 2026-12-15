@@ -14,7 +14,7 @@ import { liveStore, setSettings, useSettings } from '../store/AppStore';
 
 export function onFretboardClick(string: number, fret: number) {
   const l = liveStore.get();
-  if (l.listening && l.source === 'live') return; // never inject simulated notes into live detection
+  if (l.listening && l.source !== 'simulation') return; // never inject simulated notes into live detection
   void controller.pluckPosition(string, fret);
 }
 

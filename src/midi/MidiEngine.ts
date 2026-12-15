@@ -1,13 +1,14 @@
 import { stringForChannel } from './MidiChannelMapper';
 
 export interface MidiNoteEvent {
-  type: 'noteOn' | 'noteOff' | 'bend';
+  /** allNotesOff covers CC 123 (All Notes Off) and CC 120 (All Sound Off), for one channel */
+  type: 'noteOn' | 'noteOff' | 'bend' | 'allNotesOff';
   channel: number; // 1..16
   note: number;
   velocity: number; // 0..1
   /** string index (0 = lowest) when the channel is mapped */
   string: number | null;
-  /** pitch bend in semitones (assuming ±2 semitone range unless configured) */
+  /** pitch bend in semitones, scaled by `bendRange` (configurable, default ±2) */
   bendSemis?: number;
   time: number;
 }
@@ -23,6 +24,12 @@ export class MidiEngine {
   bendRange = 2;
   onEvent: ((e: MidiNoteEvent) => void) | null = null;
   onInputsChanged: ((inputs: { id: string; name: string }[]) => void) | null = null;
+  /** the selected input was unplugged */
+  onDisconnected: ((name: string) => void) | null = null;
+  /** the previously selected input came back */
+  onReconnected: ((name: string) => void) | null = null;
+  private selectedId: string | null = null;
+  private lost = false;
 
   constructor(channelMap: number[]) {
     this.channelMap = channelMap;
@@ -35,7 +42,21 @@ export class MidiEngine {
   async init(): Promise<{ id: string; name: string }[]> {
     if (!MidiEngine.supported) throw new Error('Web MIDI is not supported in this browser (try Chrome or Edge).');
     this.access = await navigator.requestMIDIAccess({ sysex: false });
-    this.access.onstatechange = () => this.onInputsChanged?.(this.inputs());
+    this.access.onstatechange = (e) => {
+      this.onInputsChanged?.(this.inputs());
+      const port = (e as MIDIConnectionEvent).port;
+      if (!port || port.type !== 'input' || port.id !== this.selectedId) return;
+      if (port.state === 'disconnected' && !this.lost) {
+        this.lost = true;
+        if (this.input) this.input.onmidimessage = null;
+        this.input = null;
+        this.onDisconnected?.(port.name ?? port.id);
+      } else if (port.state === 'connected' && this.lost) {
+        this.lost = false;
+        this.select(port.id);
+        this.onReconnected?.(port.name ?? port.id);
+      }
+    };
     return this.inputs();
   }
 
@@ -45,14 +66,25 @@ export class MidiEngine {
   }
 
   select(id: string): boolean {
-    if (this.input) this.input.onmidimessage = null;
-    this.input = null;
+    this.detach();
     if (!this.access) return false;
     const inp = this.access.inputs.get(id) ?? [...this.access.inputs.values()][0];
     if (!inp) return false;
     this.input = inp;
+    this.selectedId = inp.id;
+    this.lost = false;
     inp.onmidimessage = (m) => this.handle(m);
     return true;
+  }
+
+  /** Stop listening to the selected input (MIDI access stays open so the device list keeps updating). */
+  detach(): void {
+    if (this.input) this.input.onmidimessage = null;
+    this.input = null;
+  }
+
+  get attached(): boolean {
+    return !!this.input;
   }
 
   handle(m: { data: Uint8Array | null; timeStamp: number }): void {
@@ -63,6 +95,7 @@ export class MidiEngine {
     const string = stringForChannel(channel, this.channelMap);
     if (status === 0x90 && d[2] > 0) this.onEvent?.({ type: 'noteOn', channel, note: d[1], velocity: d[2] / 127, string, time: m.timeStamp });
     else if (status === 0x80 || (status === 0x90 && d[2] === 0)) this.onEvent?.({ type: 'noteOff', channel, note: d[1], velocity: 0, string, time: m.timeStamp });
+    else if (status === 0xb0 && (d[1] === 123 || d[1] === 120)) this.onEvent?.({ type: 'allNotesOff', channel, note: -1, velocity: 0, string, time: m.timeStamp });
     else if (status === 0xe0) {
       const v = ((d[2] << 7) | d[1]) - 8192;
       this.onEvent?.({ type: 'bend', channel, note: -1, velocity: 0, string, bendSemis: (v / 8192) * this.bendRange, time: m.timeStamp });
@@ -70,8 +103,8 @@ export class MidiEngine {
   }
 
   dispose(): void {
-    if (this.input) this.input.onmidimessage = null;
-    this.input = null;
+    this.detach();
+    this.selectedId = null;
     if (this.access) this.access.onstatechange = null;
     this.access = null;
   }

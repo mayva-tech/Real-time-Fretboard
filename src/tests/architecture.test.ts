@@ -52,6 +52,8 @@ describe('architecture guarantees', () => {
   it('simulated tones are refused while live detection runs (acceptance 13, static check)', () => {
     const c = readFileSync(resolve(SRC, 'store/LiveController.ts'), 'utf8');
     expect(c).toMatch(/never inject notes while live detection is running/);
-    expect(c).toMatch(/get tone\(\)\s*{\s*return liveStore\.get\(\)\.source === 'simulation'/);
+    // the tone generator is only reachable while the unified input state says "simulation"
+    // (behavioural coverage: src/tests/input-state.test.ts)
+    expect(c).toMatch(/get tone\(\)\s*{\s*return liveStore\.get\(\)\.input\.input === 'simulation'/);
   });
 });

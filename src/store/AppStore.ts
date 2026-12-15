@@ -7,6 +7,8 @@ import { NoteTracker } from '../audio/NoteTracker';
 import type { TechniqueState } from '../guitar/TechniqueDetector';
 import type { TabEvent } from '../guitar/TablatureGenerator';
 import { STANDARD } from '../guitar/TuningManager';
+import type { InputChannel } from '../audio/AudioEngine';
+import { INITIAL_INPUT_STATE, type InputState } from './InputStateMachine';
 
 // ----------------------------------------------------------------------------
 // Persisted settings
@@ -72,8 +74,12 @@ export interface Settings {
   highPassHz: number;
   lowPassHz: number;
   clarityThreshold: number;
+  /** which channel of a multi-channel input carries the guitar */
+  inputChannel: InputChannel;
   // midi
   midiInputId: string;
+  /** pitch-bend range of the MIDI pickup, in semitones (most default to ±2; some per-string converters use ±12 or ±24) */
+  midiBendRange: number;
   midiChannelMap: number[]; // index = string index (0 = low), value = MIDI channel 1..16
   // improvisation
   improvEnabled: boolean;
@@ -141,7 +147,9 @@ export const DEFAULT_SETTINGS: Settings = {
   highPassHz: 60,
   lowPassHz: 5000,
   clarityThreshold: 0.85,
+  inputChannel: 'auto',
   midiInputId: '',
+  midiBendRange: 2,
   midiChannelMap: [6, 5, 4, 3, 2, 1],
   improvEnabled: false,
   progression: [
@@ -187,12 +195,42 @@ export const setSettings = settingsStore.set;
 
 export type Source = 'live' | 'simulation' | 'midi';
 
+/**
+ * Per-note detection evidence. These are different quantities and are kept apart:
+ * none of them is a calibrated probability.
+ */
+export interface DetectionInfo {
+  /** which detector produced the note */
+  kind: 'mono-pitch' | 'poly-salience' | 'midi';
+  /** MPM/YIN periodicity of the frame that started the note (signal clarity, 0..1) */
+  clarity?: number;
+  /** monophonic tracker score: clarity × pitch stability (heuristic, 0..1) */
+  pitchConfidence?: number;
+  /** polyphonic: salience relative to the strongest note in the same analysis (0..1) */
+  salience?: number;
+  /** polyphonic: absolute harmonic-summation strength above the noise floor */
+  strength?: number;
+  /** polyphonic: in how many of the last 3 analyses the note appeared */
+  support?: number;
+}
+
 export interface ActiveNote {
   id: number;
   midi: number;
   freq: number;
   cents: number;
+  /**
+   * Display strength 0..1 used for marker opacity and meters: the tracker score for
+   * monophonic notes, relative salience for polyphonic notes, 1 for MIDI. A heuristic,
+   * not a probability — see `detection` for the underlying values.
+   */
   confidence: number;
+  detection?: DetectionInfo;
+  /** 0..1. MIDI: the real note-on velocity. Audio: estimated from the attack RMS (`velocityEstimated`). */
+  velocity?: number;
+  velocityEstimated?: boolean;
+  /** audio-clock time of the onset (seconds) when known */
+  audioTime?: number;
   start: number; // performance.now() ms
   source: Source;
   /** exact string (MIDI per-string input) */
@@ -239,11 +277,24 @@ export interface Diagnostics {
   /** onset → detection measured with the built-in test-tone generator */
   measuredDetectMs: number | null;
   framesPerSec: number;
+  /** analysis window actually in use (raised automatically for low tunings) */
+  effectiveWindow: number;
+  /** detector search range for the configured instrument */
+  rangeMinMidi: number;
+  rangeMaxMidi: number;
+  /** AudioContext state ('running', 'suspended', 'interrupted', 'closed') */
+  contextState: string;
+  /** automatic restarts after an engine fault in this session */
+  recoveries: number;
 }
 
 export type PermissionState = 'unknown' | 'prompt' | 'granted' | 'denied' | 'unsupported' | 'insecure';
 
 export interface LiveState {
+  /** unified input state (see InputStateMachine) — the single source of truth for what is active */
+  input: InputState;
+  /** channels of the current audio input, and the one in use (-1 = mix) */
+  channelInfo: { count: number; active: number };
   listening: boolean;
   source: Source;
   status: string;
@@ -272,9 +323,12 @@ export interface LiveState {
 export const EMPTY_DIAG: Diagnostics = {
   rms: 0, peak: 0, clipping: false, gateOpen: false, rawFreq: 0, clarity: 0, octaveCorrected: false, procMs: 0, polyMs: 0,
   sampleRate: 0, bufferSize: 0, hop: 0, baseLatencyMs: 0, windowLatencyMs: 0, pipelineMs: 0, measuredDetectMs: null, framesPerSec: 0,
+  effectiveWindow: 0, rangeMinMidi: 0, rangeMaxMidi: 0, contextState: 'closed', recoveries: 0,
 };
 
 export const liveStore = createStore<LiveState>({
+  input: INITIAL_INPUT_STATE,
+  channelInfo: { count: 0, active: 0 },
   listening: false,
   source: 'live',
   status: 'Idle',

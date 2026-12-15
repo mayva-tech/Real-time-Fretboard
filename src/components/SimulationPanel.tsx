@@ -22,7 +22,7 @@ export function SimulationPanel() {
   const a4 = useSettings((s) => s.a4);
   const [freq, setFreq] = useState(110);
   const simOn = listening && source === 'simulation';
-  const liveOn = listening && source === 'live';
+  const liveOn = listening && source !== 'simulation';
 
   const ensure = async () => {
     if (liveOn) return false;
@@ -116,7 +116,7 @@ export function DiagnosticsPanel() {
       <div className="mt-2 text-[11px] text-zinc-400">
         <div>Active notes: <span className="font-mono text-emerald-300" data-testid="diag-active">{active.map((a) => midiToNoteName(a.midi)).join(' ') || '—'}</span></div>
         {s.detectionMode === 'poly' && <div>Polyphonic set: <span className="font-mono text-sky-300">{poly.map((m) => midiToNoteName(m)).join(' ') || '—'}</span></div>}
-        <div>Estimated positions: <span className="font-mono text-zinc-300">{active.map((a) => (a.estimate ? `S${6 - a.estimate.string}/F${a.estimate.fret} (${Math.round(a.estimate.probability * 100)}%)` : a.string !== undefined ? `S${6 - a.string}/F${a.fret} (MIDI)` : '—')).join(', ') || '—'}</span></div>
+        <div>Estimated positions: <span className="font-mono text-zinc-300">{active.map((a) => (a.estimate ? `S${6 - a.estimate.string}/F${a.estimate.fret} (score ${Math.round(a.estimate.probability * 100)}%)` : a.string !== undefined ? `S${6 - a.string}/F${a.fret} (MIDI)` : '—')).join(', ') || '—'}</span></div>
         <div className="mt-1">Recent events: <span className="font-mono text-zinc-400">{history.slice(-8).map((h) => `${h.name}${h.articulation && h.articulation !== 'picked' ? `(${h.articulation[0]})` : ''}`).join(' → ') || '—'}</span></div>
       </div>
     </Panel>

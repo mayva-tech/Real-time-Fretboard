@@ -15,3 +15,7 @@ alwaysApply: false
 - `NoteTracker` handles onset (RMS attack against the envelope OR against the recent minimum), release, median filtering, bend versus legato. If you change it, run `src/tests/tracker.test.ts`. The "picked while previous note still rings" and "re-picked same note" cases are easy to break.
 - Latency target: under 100 ms pluck → UI. Measure it (Simulation + diagnostics panel, or e2e) instead of claiming it.
 - Polyphonic detection is EXPERIMENTAL (harmonic summation, ~170 ms window). Keep the label. Spotify Basic Pitch can be plugged in behind `PolyphonicDetector.detect()`.
+- Pitch range is never hardcoded: `rangeFor()` (src/audio/InstrumentRange.ts) derives it from tuning, frets, capo, A4 and bend allowance and is passed to both detectors via `ProcessorConfig.range`. `PolyphonicDetector` defaults (40–88) are only a fallback.
+- `AudioProcessor.configure()` classifies changes (`classifyConfigChange`): light (gate, clarity) must not interrupt a sustained note; full (A4, mode, range) resets mono + poly state. `NoteTracker.reset()` must clear every field (a test compares `debugInternals()` to a fresh tracker).
+- The worker must answer `init` with `ready`; the engine times out after 4 s. Engine faults go to `LiveController.onEngineFault` (auto-restart ≤ 2/min, then error).
+- Channel selection lives in the worklet (`channel`: 'auto' | 'mix' | index). Auto uses hysteresis; keep the worklet test in `range-reset.test.ts` passing.

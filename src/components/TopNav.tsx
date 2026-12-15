@@ -37,7 +37,7 @@ export function TopNav() {
         </nav>
         <div className="hidden items-center gap-2 text-xs sm:flex">
           <span className={`h-2 w-2 rounded-full ${listening ? (source === 'simulation' ? 'bg-violet-400' : 'bg-emerald-400 shadow-[0_0_8px_#34d399]') : 'bg-zinc-600'}`} />
-          <span className="text-zinc-400">{listening ? (source === 'simulation' ? 'Simulation' : 'Listening') : 'Idle'}</span>
+          <span className="text-zinc-400">{listening ? (source === 'simulation' ? 'Simulation' : source === 'midi' ? 'MIDI' : 'Listening') : 'Idle'}</span>
         </div>
       </div>
     </header>

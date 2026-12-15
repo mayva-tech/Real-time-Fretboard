@@ -3,7 +3,12 @@ import { midiToFreq } from '../utils/FrequencyUtils';
 
 export interface PolyNote {
   midi: number;
-  salience: number; // relative 0..1
+  /** salience relative to the strongest note in the same analysis (0..1). Not a probability. */
+  salience: number;
+  /** harmonic-summation strength above the noise floor, in normalised-spectrum units (comparable across frames) */
+  strength: number;
+  /** how many of the last (up to 3) analyses contained this note — temporal persistence */
+  support: number;
 }
 
 export interface PolyOptions {
@@ -27,7 +32,7 @@ export interface PolyOptions {
  * Basic Pitch can be plugged in behind the same `detect()` interface later.
  */
 export class PolyphonicDetector {
-  readonly opts: Required<PolyOptions>;
+  opts: Required<PolyOptions>;
   private fft: FFT;
   private re: Float64Array;
   private im: Float64Array;
@@ -39,6 +44,8 @@ export class PolyphonicDetector {
     this.opts = {
       windowSize: 8192, minMidi: 40, maxMidi: 88, maxPolyphony: 6, a4: 440, relThreshold: 0.22, ...opts,
     };
+    // NOTE: the 40–88 defaults only apply when no range is given; the live pipeline always
+    // passes the range of the configured instrument (see InstrumentRange.rangeFor).
     const n = this.opts.windowSize * 2; // zero padding ×2
     this.fft = new FFT(n);
     this.re = new Float64Array(n);
@@ -50,6 +57,13 @@ export class PolyphonicDetector {
 
   get latencySec(): number {
     return this.opts.windowSize / this.opts.sampleRate;
+  }
+
+  /** Change the searched pitch range / reference (e.g. after a tuning change). Clears temporal history. */
+  setRange(minMidi: number, maxMidi: number, a4 = this.opts.a4): void {
+    if (minMidi === this.opts.minMidi && maxMidi === this.opts.maxMidi && a4 === this.opts.a4) return;
+    this.opts = { ...this.opts, minMidi, maxMidi, a4 };
+    this.reset();
   }
 
   /** Raw (single-frame) estimate. `frame.length` must equal windowSize. */
@@ -125,10 +139,10 @@ export class PolyphonicDetector {
         if (own / total < 0.35 || (!ownFund && own / total < 0.6)) continue;
         if (own < firstSal * relThreshold * 0.6) continue;
       }
-      found.push({ midi: c.midi, salience: c.sal });
+      found.push({ midi: c.midi, salience: c.sal, strength: c.sal, support: 1 });
     }
     const top = found.length ? Math.max(...found.map((f) => f.salience)) : 1;
-    return found.map((f) => ({ midi: f.midi, salience: f.salience / top })).sort((a, b) => a.midi - b.midi);
+    return found.map((f) => ({ ...f, salience: f.salience / top })).sort((a, b) => a.midi - b.midi);
   }
 
   /** Temporally stabilised estimate: a note must appear in 2 of the last 3 analyses. */
@@ -136,7 +150,12 @@ export class PolyphonicDetector {
     const raw = this.analyze(frame);
     this.history.push(new Set(raw.map((r) => r.midi)));
     if (this.history.length > 3) this.history.shift();
-    return raw.filter((r) => this.history.filter((h) => h.has(r.midi)).length >= Math.min(2, this.history.length));
+    const out: PolyNote[] = [];
+    for (const r of raw) {
+      const support = this.history.filter((h) => h.has(r.midi)).length;
+      if (support >= Math.min(2, this.history.length)) out.push({ ...r, support });
+    }
+    return out;
   }
 
   reset(): void {

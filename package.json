@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "node e2e/acceptance.e2e.mjs",
-    "lint": "oxlint"
+    "lint": "oxlint",
+    "bench": "vitest run --config vitest.bench.config.ts",
+    "typecheck": "tsc -b"
   },
   "dependencies": {
     "idb": "^8.0.4",

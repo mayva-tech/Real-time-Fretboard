@@ -69,14 +69,18 @@ export function LiveNoteDisplay() {
       <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Stat label="Frequency" value={freq ? `${freq.toFixed(2)} Hz` : '—'} testId="detected-freq" />
         <Stat label="MIDI note" value={midi ?? '—'} testId="detected-midi" />
-        <Stat label="Confidence" value={note ? `${Math.round(confidence * 100)}%` : '—'} />
+        <Stat
+          label={note?.detection?.kind === 'poly-salience' ? 'Rel. salience' : note?.source === 'midi' ? 'Source' : 'Pitch score'}
+          value={note ? (note.source === 'midi' ? 'MIDI' : `${Math.round(confidence * 100)}%`) : '—'}
+          sub={note?.detection?.kind === 'poly-salience' ? `vs strongest note · seen ${note.detection.support ?? 1}/3` : note && note.source !== 'midi' ? 'clarity × stability (heuristic)' : undefined}
+        />
         <Stat label="Duration" value={note ? `${(Math.max(0, durMs) / 1000).toFixed(2)} s` : '—'} />
         <Stat label="Key · scale" value={`${KEY_NAMES[s.keyPc]} ${scale.label}`} mono={false} sub={scaleNoteNames(ctx).join(' ')} />
         <Stat label="Scale degree" value={pc !== null ? (inScale ? degreeLabel(ctx, pc) : `${degreeLabel(ctx, pc)} (outside)`) : '—'} testId="scale-degree" />
         <Stat
           label={note?.string !== undefined ? 'Position (MIDI, exact)' : 'Likely position (estimate)'}
           value={primary ? `str ${s.tuning.length - primary.string} · fr ${primary.fret}` : positions.length ? `${positions.length} options` : '—'}
-          sub={primary && primary.estimated ? `${Math.round(primary.probability * 100)}% likely — not confirmed` : undefined}
+          sub={primary && primary.estimated ? `score ${Math.round(primary.probability * 100)}% (heuristic) — not confirmed` : undefined}
         />
         <Stat label="Detection mode" value={s.detectionMode === 'mono' ? 'Single note' : s.detectionMode === 'poly' ? 'Polyphonic (exp.)' : 'MIDI'} mono={false} />
       </div>

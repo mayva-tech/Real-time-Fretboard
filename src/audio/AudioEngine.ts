@@ -4,12 +4,36 @@ import { openInput } from './AudioInputManager';
 import { ToneGenerator } from './ToneGenerator';
 import { dbToGain } from '../utils/FrequencyUtils';
 
+/** 'auto' = follow the guitar channel with hysteresis, 'mix' = average, number = fixed 0-based channel */
+export type InputChannel = 'auto' | 'mix' | number;
+
 export interface EngineConfig extends Omit<ProcessorConfig, 'sampleRate'> {
   deviceId: string;
   inputGainDb: number;
   highPassHz: number;
   lowPassHz: number;
+  channel?: InputChannel;
 }
+
+export type EngineFaultKind = 'worker-error' | 'worker-timeout' | 'stalled' | 'worklet-error' | 'context-closed';
+
+export interface EngineFault {
+  kind: EngineFaultKind;
+  message: string;
+  /** true when the engine cannot continue without a restart */
+  fatal: boolean;
+}
+
+export interface ChannelInfo {
+  count: number;
+  /** 0-based channel in use, or -1 for the mix */
+  active: number;
+}
+
+/** How long to wait for the worker's init acknowledgement. */
+export const WORKER_READY_TIMEOUT_MS = 4000;
+/** No analysis frame for this long while the AudioContext runs = the pipeline has stalled. */
+export const STALL_TIMEOUT_MS = 2000;
 
 export type EngineSource = 'microphone' | 'simulation';
 
@@ -45,9 +69,19 @@ export class AudioEngine {
   private sink: GainNode | null = null;
   private worker: Worker | null = null;
   private cfg: EngineConfig;
+  private watchdog: ReturnType<typeof setInterval> | null = null;
+  private lastFrameAt = 0;
+  private stopped = false;
+  /** effective analysis window reported by the worker */
+  windowSize = 0;
+  channelInfo: ChannelInfo = { count: 0, active: 0 };
   onFrame: ((m: FrameMessage) => void) | null = null;
   onEvents: ((e: NoteEvent[]) => void) | null = null;
   onDeviceLost: (() => void) | null = null;
+  onFault: ((f: EngineFault) => void) | null = null;
+  onContextState: ((state: string) => void) | null = null;
+  onChannelInfo: ((c: ChannelInfo) => void) | null = null;
+  onWindowSize: ((n: number) => void) | null = null;
 
   constructor(cfg: EngineConfig) {
     this.cfg = cfg;
@@ -71,6 +105,7 @@ export class AudioEngine {
 
   async start(source: EngineSource): Promise<void> {
     await this.stop();
+    this.stopped = false;
     // Ask for the stream first so that a permission error leaves nothing half-built.
     const stream = source === 'microphone' ? await openInput(this.cfg.deviceId) : null;
     const ctx = new AudioContext({ latencyHint: 'interactive' });
@@ -88,8 +123,15 @@ export class AudioEngine {
       this.lpf.Q.value = 0.707;
       this.applyFilters();
       this.worklet = new AudioWorkletNode(ctx, 'fretboard-capture', {
-        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { hop: HOP },
+        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { hop: HOP, channel: this.cfg.channel ?? 'auto' },
       });
+      this.worklet.onprocessorerror = () => this.fault({ kind: 'worklet-error', message: 'The audio capture processor crashed.', fatal: true });
+      this.worklet.port.onmessage = (e: MessageEvent) => {
+        if (e.data?.type === 'channel-info') {
+          this.channelInfo = { count: e.data.count, active: e.data.active };
+          this.onChannelInfo?.(this.channelInfo);
+        }
+      };
       // Worklets only run when pulled by the graph: connect through a muted sink.
       this.sink = ctx.createGain();
       this.sink.gain.value = 0;
@@ -112,16 +154,57 @@ export class AudioEngine {
       this.worklet.port.postMessage({ type: 'port', port: ch.port1 }, [ch.port1]);
       const config: ProcessorConfig = {
         sampleRate: ctx.sampleRate, bufferSize: this.cfg.bufferSize, algorithm: this.cfg.algorithm, gateDb: this.cfg.gateDb,
-        clarityThreshold: this.cfg.clarityThreshold, a4: this.cfg.a4, mode: this.cfg.mode,
+        clarityThreshold: this.cfg.clarityThreshold, a4: this.cfg.a4, mode: this.cfg.mode, range: this.cfg.range,
       };
-      this.worker.postMessage({ type: 'init', config, port: ch.port2 }, [ch.port2]);
+      let ackResolve: (() => void) | null = null;
+      let ackReject: ((e: Error) => void) | null = null;
+      const ready = new Promise<void>((res, rej) => {
+        ackResolve = res;
+        ackReject = rej;
+      });
       this.worker.onmessage = (e: MessageEvent) => {
         const d = e.data;
-        if (d.type === 'frame') this.onFrame?.({ frame: d.frame, arrivalAudioTime: this.ctx?.currentTime ?? 0 });
-        else if (d.type === 'events') this.onEvents?.(d.events);
+        if (d.type === 'frame') {
+          this.lastFrameAt = performance.now();
+          this.onFrame?.({ frame: d.frame, arrivalAudioTime: this.ctx?.currentTime ?? 0 });
+        } else if (d.type === 'events') this.onEvents?.(d.events);
+        else if (d.type === 'ready' || d.type === 'configured') {
+          this.windowSize = d.windowSize;
+          this.onWindowSize?.(d.windowSize);
+          if (d.type === 'ready') ackResolve?.();
+        } else if (d.type === 'error') {
+          if (ackReject) ackReject(new Error(`Audio analysis failed to start: ${d.message}`));
+          this.fault({ kind: 'worker-error', message: `Audio analysis error: ${d.message}`, fatal: !!d.fatal });
+        }
       };
-      this.worker.onerror = (e) => console.error('PitchWorker error', e);
+      this.worker.onerror = (e) => {
+        e.preventDefault?.();
+        const err = new Error(`Audio analysis worker crashed${e.message ? `: ${e.message}` : ''}`);
+        ackReject?.(err);
+        this.fault({ kind: 'worker-error', message: err.message, fatal: true });
+      };
+      this.worker.postMessage({ type: 'init', config, port: ch.port2 }, [ch.port2]);
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      try {
+        await Promise.race([
+          ready,
+          new Promise<never>((_, rej) => {
+            timer = setTimeout(() => rej(new Error('The audio analysis worker did not respond. Reload the page and try again.')), WORKER_READY_TIMEOUT_MS);
+          }),
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+        ackResolve = null;
+        ackReject = null;
+      }
+      ctx.onstatechange = () => {
+        if (this.ctx !== ctx) return;
+        this.onContextState?.(ctx.state);
+        if (ctx.state === 'closed' && !this.stopped) this.fault({ kind: 'context-closed', message: 'The browser closed the audio engine.', fatal: true });
+      };
       if (ctx.state === 'suspended') await ctx.resume();
+      this.lastFrameAt = performance.now();
+      this.watchdog = setInterval(() => this.checkHealth(), 500);
     } catch (e) {
       stream?.getTracks().forEach((t) => t.stop());
       await this.stop();
@@ -129,12 +212,50 @@ export class AudioEngine {
     }
   }
 
+  /**
+   * Pipeline health: while the AudioContext is running, analysis frames must keep
+   * arriving. If they stop, the UI must not keep claiming "Listening".
+   */
+  private checkHealth(): void {
+    const ctx = this.ctx;
+    if (!ctx || this.stopped) return;
+    if (ctx.state !== 'running') {
+      this.lastFrameAt = performance.now(); // suspended contexts produce no frames by design
+      return;
+    }
+    if (performance.now() - this.lastFrameAt > STALL_TIMEOUT_MS) {
+      this.lastFrameAt = performance.now();
+      this.fault({ kind: 'stalled', message: 'Audio analysis stopped responding.', fatal: true });
+    }
+  }
+
+  private fault(f: EngineFault): void {
+    if (this.stopped) return;
+    this.onFault?.(f);
+  }
+
+  /** Try to resume a suspended/interrupted context (needs a user gesture in some browsers). */
+  async resume(): Promise<boolean> {
+    if (!this.ctx) return false;
+    try {
+      await this.ctx.resume();
+    } catch {
+      /* ignore */
+    }
+    return this.ctx?.state === 'running';
+  }
+
+  get contextState(): string {
+    return this.ctx?.state ?? 'closed';
+  }
+
   configure(cfg: Partial<EngineConfig>): void {
     this.cfg = { ...this.cfg, ...cfg };
+    if (cfg.channel !== undefined) this.worklet?.port.postMessage({ type: 'channel', channel: cfg.channel });
     if (this.gain && cfg.inputGainDb !== undefined) this.gain.gain.setTargetAtTime(dbToGain(cfg.inputGainDb), this.ctx!.currentTime, 0.02);
-    if (cfg.highPassHz !== undefined || cfg.lowPassHz !== undefined) this.applyFilters();
+    if (cfg.highPassHz !== undefined || cfg.lowPassHz !== undefined || cfg.range !== undefined) this.applyFilters();
     const p: Partial<ProcessorConfig> = {};
-    for (const key of ['bufferSize', 'algorithm', 'gateDb', 'clarityThreshold', 'a4', 'mode'] as const) {
+    for (const key of ['bufferSize', 'algorithm', 'gateDb', 'clarityThreshold', 'a4', 'mode', 'range'] as const) {
       if (cfg[key] !== undefined) (p as Record<string, unknown>)[key] = cfg[key];
     }
     if (Object.keys(p).length) this.worker?.postMessage({ type: 'config', config: p });
@@ -143,12 +264,20 @@ export class AudioEngine {
   private applyFilters(): void {
     if (!this.ctx || !this.hpf || !this.lpf) return;
     const t = this.ctx.currentTime;
-    this.hpf.frequency.setValueAtTime(Math.max(10, this.cfg.highPassHz), t);
+    this.hpf.frequency.setValueAtTime(effectiveHighPass(this.cfg.highPassHz, this.cfg.range?.minFreq), t);
     this.lpf.frequency.setValueAtTime(Math.min(this.ctx.sampleRate / 2 - 100, this.cfg.lowPassHz), t);
   }
 
   /** Releases the microphone, worker and AudioContext. */
   async stop(): Promise<void> {
+    this.stopped = true;
+    if (this.watchdog) clearInterval(this.watchdog);
+    this.watchdog = null;
+    if (this.ctx) this.ctx.onstatechange = null;
+    if (this.worklet) {
+      this.worklet.onprocessorerror = null;
+      this.worklet.port.onmessage = null;
+    }
     this.tone?.dispose();
     this.tone = null;
     this.stream?.getTracks().forEach((t) => {
@@ -160,11 +289,19 @@ export class AudioEngine {
     this.worklet?.port.close();
     this.mic = this.simBus = this.gain = this.hpf = this.lpf = this.worklet = this.sink = null;
     if (this.worker) {
+      this.worker.onmessage = null;
+      this.worker.onerror = null;
       this.worker.postMessage({ type: 'dispose' });
       this.worker.terminate();
       this.worker = null;
     }
-    if (this.ctx && this.ctx.state !== 'closed') await this.ctx.close();
+    if (this.ctx && this.ctx.state !== 'closed') {
+      try {
+        await this.ctx.close();
+      } catch {
+        /* already closing */
+      }
+    }
     this.ctx = null;
     this.source = null;
   }
@@ -173,4 +310,14 @@ export class AudioEngine {
   get micActive(): boolean {
     return !!this.stream?.getAudioTracks().some((t) => t.readyState === 'live');
   }
+}
+
+/**
+ * The high-pass filter must never cut the fundamental of the lowest string
+ * (e.g. 60 Hz default vs. a Drop-B low string at 61.7 Hz). It is capped at
+ * 85 % of the lowest searched frequency.
+ */
+export function effectiveHighPass(userHz: number, minFreq?: number): number {
+  const cap = minFreq ? minFreq * 0.85 : Infinity;
+  return Math.max(10, Math.min(userHz, cap));
 }

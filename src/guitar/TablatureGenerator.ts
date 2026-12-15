@@ -12,7 +12,17 @@ export interface TabEvent {
   /** true once the user manually corrected the position */
   edited?: boolean;
   articulation?: string;
+  /** 0..1. Real MIDI velocity for MIDI notes; an RMS-based estimate for audio (see `velocityEstimated`). Never the detection confidence. */
   velocity?: number;
+  velocityEstimated?: boolean;
+  /** detection strength of the note (heuristic 0..1, kept separate from velocity) */
+  detectionConfidence?: number;
+  /** position-estimator score of the chosen string/fret (heuristic 0..1); absent for MIDI-confirmed positions */
+  positionScore?: number;
+  /** audio-clock onset time (s), when the note came from audio */
+  audioTime?: number;
+  /** where the note came from */
+  source?: 'live' | 'simulation' | 'midi';
 }
 
 export interface TabOptions {

@@ -1,4 +1,5 @@
-import { AlertTriangle, Mic, MicOff, Square, FlaskConical, ShieldCheck, ShieldAlert, Info } from 'lucide-react';
+import { AlertTriangle, Mic, MicOff, Square, FlaskConical, ShieldCheck, ShieldAlert, Info, Piano, Play } from 'lucide-react';
+import type { InputChannel } from '../audio/AudioEngine';
 import { controller } from '../store/LiveController';
 import { setSettings, useLive, useSettings } from '../store/AppStore';
 import { ConfidenceMeter, InputMeter } from './InputMeter';
@@ -23,6 +24,18 @@ export function AudioControls() {
   const devices = useLive((l) => l.devices);
   const diag = useLive((l) => l.diag);
   const s = useSettings((x) => x);
+  const phase = useLive((l) => l.input.phase);
+  const channelCount = useLive((l) => l.channelInfo.count);
+  const activeChannel = useLive((l) => l.channelInfo.active);
+  const midiMode = s.detectionMode === 'midi';
+  const paused = listening === false && phase === 'running' && source !== 'midi';
+  const channelOptions: { value: string; label: string }[] = [
+    { value: 'auto', label: 'Automatic (follow the guitar)' },
+    { value: '0', label: 'Left / input 1' },
+    { value: '1', label: 'Right / input 2' },
+    ...Array.from({ length: Math.max(0, channelCount - 2) }, (_, i) => ({ value: String(i + 2), label: `Input ${i + 3}` })),
+    { value: 'mix', label: 'Stereo / all-channel mix' },
+  ];
   const q = signalQuality(gainToDb(diag.rms), diag.clarity, diag.clipping);
   const estLatency = diag.sampleRate ? diag.baseLatencyMs + (diag.hop / diag.sampleRate) * 1000 + diag.windowLatencyMs * 0.5 + diag.procMs + 16 : 0;
   const isSim = listening && source === 'simulation';
@@ -38,9 +51,13 @@ export function AudioControls() {
       }
     >
       <div className="flex flex-wrap gap-2">
-        {!listening || isSim ? (
+        {paused ? (
+          <Button variant="primary" testId="resume-audio" onClick={() => void controller.resumeAudio()}>
+            <Play size={16} /> Resume audio
+          </Button>
+        ) : !listening || isSim ? (
           <Button variant="primary" testId="start-listening" onClick={() => void controller.start('live')}>
-            <Mic size={16} /> Start Listening
+            {midiMode ? <><Piano size={16} /> Start MIDI</> : <><Mic size={16} /> Start Listening</>}
           </Button>
         ) : (
           <Button variant="danger" testId="stop-listening" onClick={() => void controller.stop()}>
@@ -58,6 +75,9 @@ export function AudioControls() {
         )}
       </div>
       <p className="mt-2 text-xs text-zinc-400" data-testid="engine-status">{status}</p>
+      {midiMode && !listening && (
+        <p className="mt-1 text-[11px] text-sky-300/80">MIDI mode listens to the MIDI guitar only — the microphone is not opened.</p>
+      )}
       {error && (
         <div className="mt-2 flex gap-2 rounded-lg bg-rose-500/10 p-2 text-xs text-rose-200 ring-1 ring-rose-400/30" role="alert">
           <AlertTriangle size={16} className="shrink-0" /> {error}
@@ -71,6 +91,18 @@ export function AudioControls() {
             value={s.deviceId}
             onChange={(v) => setSettings({ deviceId: v })}
             options={[{ value: '', label: 'System default input' }, ...devices.map((d, i) => ({ value: d.deviceId, label: d.label || `Input ${i + 1}` }))]}
+          />
+        </Field>
+        <Field
+          label="Input channel"
+          hint={listening && channelCount > 1 ? `${channelCount} ch · using ${activeChannel < 0 ? 'mix' : `input ${activeChannel + 1}`}` : listening && channelCount === 1 ? 'mono input' : undefined}
+        >
+          <Select
+            ariaLabel="Input channel"
+            testId="input-channel"
+            value={String(s.inputChannel)}
+            onChange={(v) => setSettings({ inputChannel: (v === 'auto' || v === 'mix' ? v : Number(v)) as InputChannel })}
+            options={channelOptions}
           />
         </Field>
         <Field label="Input level" hint={<Badge tone={q.tone}>{q.label}</Badge>}>

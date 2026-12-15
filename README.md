@@ -2,6 +2,8 @@
 
 Real-time guitar fretboard visualiser. Plug in (or mic up) a normal electric or acoustic guitar, press **Start Listening**, and the notes you play light up on a realistic 24-fret neck — horizontal, or vertical like a YouTube lesson overlay. Everything runs locally in the browser: no server, no paid APIs, no recordings leave your device.
 
+> **V2 in progress** on `feature/fretboard-live-v2`. Progress per phase: [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md). Measured numbers and how they were measured: [BENCHMARKS.md](BENCHMARKS.md).
+
 ## Run it
 
 Requires Node 20+ and a Chromium-based browser (Chrome/Edge recommended; Firefox/Safari work without Web MIDI).
@@ -23,8 +25,10 @@ npm run preview      # http://localhost:4173
 ## Tests
 
 ```bash
-npm test             # 147 unit/integration tests (Vitest, generated audio signals)
+npm test             # 187 unit/integration tests (Vitest, generated audio signals)
 npm run test:e2e     # 20 real-browser checks: Chrome + Playwright, guitar WAV as a fake microphone
+npm run bench        # synthetic pipeline benchmark (precision/recall/F1, analysis latency, CPU per hop)
+npm run lint && npm run typecheck   # what CI runs (.github/workflows/ci.yml) besides the above
 ```
 
 `test:e2e` needs Python 3, Google Chrome (`CHROME_PATH`, default `/usr/bin/google-chrome`) (Playwright-core is a dev dependency and drives your installed Chrome; no browser download).
@@ -59,7 +63,11 @@ npm run test:e2e     # 20 real-browser checks: Chrome + Playwright, guitar WAV a
 * **Audio engine** — `getUserMedia` with echo-cancellation/AGC/noise-suppression off → gain → high-/low-pass filters → AudioWorklet → dedicated MessagePort → Web Worker (MPM via Pitchy, or YIN). RMS meter, clipping detection, noise gate with hysteresis, octave-error correction, adaptive smoothing, onset/release detection, input calibration, device selection, device-loss handling. The input is never routed to the speakers.
 * **Fretboard** — SVG rosewood/ebony/maple/"studio" neck, metallic wound/plain strings, fret wires, inlays (double at 12/24), 12/15/21/22/24 frets, visible-range selection, realistic or equal spacing, left/right-handed, zoom, full screen, marker size, customisable colours, six label modes.
 * **Position modes** — A Exact pitch · B All octaves · C Fret range · D Smart (weighted estimate with confidence + faint alternatives, never shown as confirmed) · E MIDI per-string.
-* **Detection modes** — Single note (fast) · Polyphonic (**experimental**, harmonic-summation multi-pitch, ~170 ms window) · MIDI.
+* **Detection modes** — Single note (fast) · Polyphonic (**experimental**, harmonic-summation multi-pitch, ~170 ms window) · MIDI. One input state machine (`store/InputStateMachine.ts`) decides which input may add notes, so MIDI never leaks into audio mode, nothing arrives after Stop, and a superseded start (device switch, double click) cannot take over.
+* **Any tuning** — the detectors search the range of *your* instrument (tuning, string count, fret count, capo, A4, plus a 3-semitone bend allowance), so Drop C, B standard, 7-string and 24-fret bends are covered. The analysis window and the high-pass filter adapt when a very low string needs it.
+* **Multi-channel interfaces** — Input channel: Automatic (follows the channel with the guitar, never switches while a note rings), Left, Right, any input N, or stereo mix. The channel in use is shown.
+* **MIDI guitar** — press **Start MIDI** in MIDI mode: the microphone is not opened. Per-string channels, velocity, velocity-0 Note On, All Notes Off / All Sound Off, configurable pitch-bend range (±2/12/24/48), hot-unplug and reconnect.
+* **Reliability** — the analysis worker must acknowledge start-up; a watchdog detects a stalled pipeline, a suspended or closed AudioContext, or a crashed worklet. The engine restarts itself (max twice a minute), otherwise the app shows a clear error. It never shows "Listening" while detection is not running.
 * **Theory** — 18 scales + custom, pentatonic boxes, 3-notes-per-string, CAGED regions, relative/parallel keys, chord recognition with inversions/slash chords/alternatives, chord explorer, interactive circle of fifths (diatonic chords, progressions, voice-leading, secondary dominants, borrowed chords), key estimation (Krumhansl–Schmuckler, never from a single note), improvisation assistant that explains *why* a note works.
 * **Technique** — bend amount and class (¼, ½, 1, 1½), vibrato rate/depth/consistency, hammer-on/pull-off/slide estimates (labelled as estimates).
 * **Tablature** — live tab from detected notes, manual position correction, playback, export TXT / JSON / MIDI (per-string channels). Estimated vs MIDI-confirmed vs user-corrected positions are distinguished.
@@ -72,6 +80,8 @@ npm run test:e2e     # 20 real-browser checks: Chrome + Playwright, guitar WAV a
 * A single audio signal cannot tell which string was played. Smart mode ranks positions by hand continuity, region, scale pattern and style — it is an estimate.
 * Monophonic detection cannot recognise chords; use Polyphonic (experimental) or a MIDI guitar. Polyphonic detection can miss octave doublings and occasionally adds a note in dense voicings. Spotify Basic Pitch was not bundled (TensorFlow.js model, much higher latency); `PolyphonicDetector.detect()` is the seam to plug it in.
 * Hammer-on / pull-off / slide labels from audio are heuristics.
+* Every "confidence" in the UI is a heuristic score (pitch clarity × stability, relative polyphonic salience, position-estimator score). None is a calibrated probability.
+* "USB audio" vs "Microphone" is guessed from the device name; browsers do not report the connection type.
 * OBS Browser Sources run in OBS's own browser, so they only receive notes if the app also runs inside OBS. Window Capture of the overlay window (green/dark background) is the reliable route.
 
 ## Architecture

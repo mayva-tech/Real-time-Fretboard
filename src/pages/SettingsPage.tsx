@@ -123,7 +123,10 @@ export function SettingsPage() {
               </label>
             ))}
           </div>
-          <p className="text-[11px] text-zinc-500">Set your converter to per-string (mono) mode. Default: string 1 → channel 1 … string 6 → channel 6. Note On/Off, velocity and pitch bend are supported. Select “MIDI · per-string” detection on the Live page.</p>
+          <Field label="Pitch-bend range" hint={`±${s.midiBendRange} semitones`}>
+            <Segmented size="sm" value={s.midiBendRange} onChange={(v) => setSettings({ midiBendRange: v })} options={[{ value: 2, label: '±2' }, { value: 12, label: '±12' }, { value: 24, label: '±24' }, { value: 48, label: '±48' }]} />
+          </Field>
+          <p className="text-[11px] text-zinc-500">Set your converter to per-string (mono) mode. Default: string 1 → channel 1 … string 6 → channel 6. Note On/Off (incl. velocity-0 Note On), velocity, pitch bend, All Notes Off (CC 123) and All Sound Off (CC 120) are supported. Match the pitch-bend range to your converter. Select “MIDI · per-string” detection on the Live page and press Start MIDI — the microphone is not used.</p>
         </div>
       </Panel>
 

@@ -2,6 +2,7 @@ import { PitchDetector, type PitchAlgorithm } from './PitchDetector';
 import { NoiseGate, computeRms } from './NoiseGate';
 import { NoteTracker, type NoteEvent, type TrackerState } from './NoteTracker';
 import { PolyphonicDetector, type PolyNote } from './PolyphonicDetector';
+import { DEFAULT_RANGE, effectiveWindow, sameRange, type InstrumentRange } from './InstrumentRange';
 
 export type DetectionMode = 'mono' | 'poly' | 'midi';
 
@@ -13,6 +14,25 @@ export interface ProcessorConfig {
   clarityThreshold: number;
   a4: number;
   mode: DetectionMode;
+  /** pitch range of the configured instrument (tuning, frets, capo, bends). Defaults to standard 6-string, 22 frets. */
+  range?: InstrumentRange;
+}
+
+/** Which kind of config change a patch is — decides whether sounding notes survive it. */
+export type ConfigImpact = 'none' | 'light' | 'detector' | 'full';
+
+/**
+ * - light: gate / clarity threshold. Applied in place, sustained notes keep sounding.
+ * - detector: algorithm / window size. Detector rebuilt, tracker state kept.
+ * - full: reference pitch, detection mode, sample rate or instrument range. Every
+ *   piece of tracking state (mono and poly) is reset and sounding notes are released.
+ */
+export function classifyConfigChange(prev: ProcessorConfig, next: ProcessorConfig): ConfigImpact {
+  if (prev.a4 !== next.a4 || prev.mode !== next.mode || prev.sampleRate !== next.sampleRate) return 'full';
+  if (!sameRange(prev.range ?? DEFAULT_RANGE, next.range ?? DEFAULT_RANGE)) return 'full';
+  if (prev.algorithm !== next.algorithm || prev.bufferSize !== next.bufferSize) return 'detector';
+  if (prev.gateDb !== next.gateDb || prev.clarityThreshold !== next.clarityThreshold) return 'light';
+  return 'none';
 }
 
 export interface AnalysisFrame {
@@ -29,6 +49,8 @@ export interface AnalysisFrame {
   procMs: number;
   poly: PolyNote[] | null;
   polyMs: number;
+  /** analysis window actually used (may exceed the requested size for low tunings) */
+  windowSize: number;
 }
 
 /**
@@ -51,32 +73,73 @@ export class AudioProcessor {
   private clipHoldUntil = 0;
 
   constructor(cfg: ProcessorConfig) {
-    this.cfg = cfg;
+    this.cfg = { ...cfg, range: cfg.range ?? DEFAULT_RANGE };
     this.ring = new Float32Array(16384);
-    this.frame = new Float32Array(cfg.bufferSize);
+    this.frame = new Float32Array(this.windowSize);
     this.polyFrame = new Float32Array(8192);
     this.detector = this.makeDetector();
     this.gate = new NoiseGate(cfg.gateDb);
     this.tracker = new NoteTracker({ a4: cfg.a4, clarityThreshold: cfg.clarityThreshold });
-    if (cfg.mode === 'poly') this.poly = new PolyphonicDetector({ sampleRate: cfg.sampleRate, a4: cfg.a4 });
+    if (cfg.mode === 'poly') this.poly = this.makePoly();
+  }
+
+  get range(): InstrumentRange {
+    return this.cfg.range ?? DEFAULT_RANGE;
+  }
+
+  /** Requested window, raised when it cannot hold enough periods of the lowest string. */
+  get windowSize(): number {
+    return effectiveWindow(this.cfg.bufferSize, this.range, this.cfg.sampleRate, this.cfg.algorithm);
   }
 
   private makeDetector(): PitchDetector {
-    return new PitchDetector({ algorithm: this.cfg.algorithm, bufferSize: this.cfg.bufferSize, sampleRate: this.cfg.sampleRate });
+    const r = this.range;
+    return new PitchDetector({
+      algorithm: this.cfg.algorithm, bufferSize: this.windowSize, sampleRate: this.cfg.sampleRate, minFreq: r.minFreq, maxFreq: r.maxFreq,
+    });
   }
 
+  private makePoly(): PolyphonicDetector {
+    const r = this.range;
+    return new PolyphonicDetector({ sampleRate: this.cfg.sampleRate, a4: this.cfg.a4, minMidi: r.minMidi, maxMidi: r.maxMidi });
+  }
+
+  /** Detector-level info for diagnostics and tests. */
+  get detectorInfo(): { minFreq: number; maxFreq: number; windowSize: number; polyMinMidi: number | null; polyMaxMidi: number | null } {
+    return {
+      minFreq: this.detector.opts.minFreq, maxFreq: this.detector.opts.maxFreq, windowSize: this.frame.length,
+      polyMinMidi: this.poly?.opts.minMidi ?? null, polyMaxMidi: this.poly?.opts.maxMidi ?? null,
+    };
+  }
+
+  /**
+   * Apply a config patch. Returns note-off events for any note the change released.
+   * Light changes (gate, clarity) never interrupt a sustained note.
+   */
   configure(patch: Partial<ProcessorConfig>): NoteEvent[] {
     const prev = this.cfg;
-    this.cfg = { ...this.cfg, ...patch };
-    if (patch.bufferSize !== undefined && patch.bufferSize !== prev.bufferSize) this.frame = new Float32Array(this.cfg.bufferSize);
-    if (this.cfg.algorithm !== prev.algorithm || this.cfg.bufferSize !== prev.bufferSize || this.cfg.sampleRate !== prev.sampleRate) {
-      this.detector = this.makeDetector();
-    }
-    this.gate.thresholdDb = this.cfg.gateDb;
-    this.tracker.opts.a4 = this.cfg.a4;
-    this.tracker.opts.clarityThreshold = this.cfg.clarityThreshold;
-    if (this.cfg.mode === 'poly' && !this.poly) this.poly = new PolyphonicDetector({ sampleRate: this.cfg.sampleRate, a4: this.cfg.a4 });
-    if (this.cfg.mode !== 'poly') this.poly = null;
+    const next: ProcessorConfig = { ...this.cfg, ...patch };
+    if (!next.range) next.range = DEFAULT_RANGE;
+    const impact = classifyConfigChange(prev, next);
+    this.cfg = next;
+    if (impact === 'none') return [];
+    this.gate.thresholdDb = next.gateDb;
+    this.tracker.setOptions({ a4: next.a4, clarityThreshold: next.clarityThreshold });
+    if (impact === 'light') return [];
+
+    const win = this.windowSize;
+    if (win !== this.frame.length) this.frame = new Float32Array(win);
+    this.detector = this.makeDetector();
+    if (impact === 'detector') return [];
+
+    // full: rebuild / reset everything that holds history
+    if (next.mode === 'poly') {
+      if (this.poly) this.poly.setRange(this.range.minMidi, this.range.maxMidi, next.a4);
+      else this.poly = this.makePoly();
+      this.poly.reset();
+    } else this.poly = null;
+    this.lastPoly = [];
+    this.hopCount = 0;
     return this.tracker.reset();
   }
 
@@ -95,7 +158,7 @@ export class AudioProcessor {
     this.filled = Math.min(ring.length, this.filled + samples.length);
     if (peak >= 0.98) this.clipHoldUntil = time + 0.5;
 
-    const n = this.cfg.bufferSize;
+    const n = this.frame.length;
     this.copyLatest(this.frame, n);
     // RMS of the most recent hop only — reacts quickly to mutes and attacks
     const rms = computeRms(samples);
@@ -132,7 +195,7 @@ export class AudioProcessor {
 
     return {
       time, rms, peak, clipping: time < this.clipHoldUntil, gateOpen, rawFreq, clarity, octaveCorrected,
-      tracker: this.tracker.current, events, procMs, poly, polyMs,
+      tracker: this.tracker.current, events, procMs, poly, polyMs, windowSize: n,
     };
   }
 
@@ -143,10 +206,15 @@ export class AudioProcessor {
     for (let i = 0; i < n; i++) dst[i] = ring[(start + i) % ring.length];
   }
 
+  /** Full reset: ring buffer, gate, mono tracker and polyphonic history. */
   reset(): NoteEvent[] {
     this.gate.reset();
     this.poly?.reset();
+    this.lastPoly = [];
+    this.hopCount = 0;
+    this.clipHoldUntil = 0;
     this.ring.fill(0);
+    this.write = 0;
     this.filled = 0;
     return this.tracker.reset();
   }

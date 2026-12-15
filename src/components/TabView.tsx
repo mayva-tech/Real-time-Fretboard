@@ -30,7 +30,7 @@ export function TabView() {
   const play = async () => {
     if (!tab.length) return;
     // playback uses the simulation synth (to speakers); never while the microphone is live
-    if (liveStore.get().listening && liveStore.get().source === 'live') return;
+    if (liveStore.get().listening && liveStore.get().source !== 'simulation') return;
     setPlaying(true);
     await controller.start('simulation');
     const t0 = tab[0].start;

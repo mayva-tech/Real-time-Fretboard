@@ -97,17 +97,50 @@ export class NoteTracker {
     return this.state;
   }
 
+  /**
+   * Lightweight parameter change (sensitivity, clarity threshold, reference pitch).
+   * Does NOT interrupt a sustained note: the next frames are judged with the new values.
+   */
+  setOptions(patch: Partial<NoteTrackerOptions>): void {
+    this.opts = { ...this.opts, ...patch };
+  }
+
+  /**
+   * Full reset: releases the sounding note (returned as a noteOff) and clears every
+   * piece of internal tracking state, so nothing from before the reset can leak into
+   * the next note (pitch/RMS/onset history, candidates, bend and glide tracking).
+   */
   reset(): NoteEvent[] {
     const out: NoteEvent[] = [];
     if (this.state.activeMidi !== null) {
-      out.push({ type: 'noteOff', midi: this.state.activeMidi, time: this.lastValidTime, duration: this.lastValidTime - this.state.onsetTime });
+      const t = Number.isFinite(this.lastValidTime) ? this.lastValidTime : this.state.onsetTime;
+      out.push({ type: 'noteOff', midi: this.state.activeMidi, time: t, duration: Math.max(0, t - this.state.onsetTime) });
     }
     this.state = NoteTracker.emptyState();
     this.recent = [];
     this.candidate = null;
     this.candidateCount = 0;
+    this.lastValidTime = -Infinity;
     this.rmsEnv = 0;
+    this.onsetPending = false;
+    this.onsetAt = -Infinity;
+    this.sinceOnset = 0;
+    this.onsetStrong = false;
+    this.glideFrames = 0;
+    this.visited = new Set();
+    this.peakRmsSinceOnset = 0;
+    this.rmsHist = [];
     return out;
+  }
+
+  /** Snapshot of internal history sizes — used by tests to prove a reset is complete. */
+  debugInternals(): Record<string, number | boolean | null> {
+    return {
+      recent: this.recent.length, candidate: this.candidate, candidateCount: this.candidateCount, lastValidTime: this.lastValidTime,
+      rmsEnv: this.rmsEnv, onsetPending: this.onsetPending, onsetAt: this.onsetAt, sinceOnset: this.sinceOnset, onsetStrong: this.onsetStrong,
+      glideFrames: this.glideFrames, visited: this.visited.size, peakRmsSinceOnset: this.peakRmsSinceOnset, rmsHist: this.rmsHist.length,
+      activeMidi: this.state.activeMidi, bending: this.state.bending,
+    };
   }
 
   process(f: TrackerFrame): NoteEvent[] {
