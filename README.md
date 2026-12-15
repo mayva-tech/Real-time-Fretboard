@@ -25,9 +25,9 @@ npm run preview      # http://localhost:4173
 ## Tests
 
 ```bash
-npm test             # 202 unit/integration tests (Vitest, generated audio signals)
-npm run test:e2e     # 20 real-browser checks: Chrome + Playwright, guitar WAV as a fake microphone
-npm run bench        # synthetic benchmarks: pipeline, fast-solo (7 200 notes) and chords → bench-results/
+npm test             # 218 unit/integration tests (Vitest, generated audio signals)
+npm run test:e2e     # 21 real-browser checks: Chrome + Playwright, guitar WAV as a fake microphone
+npm run bench        # synthetic benchmarks: pipeline, fast-solo (7 200 notes), chords, positions → bench-results/
 npm run lint && npm run typecheck   # what CI runs (.github/workflows/ci.yml) besides the above
 ```
 
@@ -63,6 +63,7 @@ npm run lint && npm run typecheck   # what CI runs (.github/workflows/ci.yml) be
 * **Audio engine** — `getUserMedia` with echo-cancellation/AGC/noise-suppression off → gain → high-/low-pass filters → AudioWorklet → dedicated MessagePort → Web Worker (MPM via Pitchy, or YIN). RMS meter, clipping detection, noise gate with hysteresis, octave-error correction, adaptive smoothing, onset/release detection, input calibration, device selection, device-loss handling. The input is never routed to the speakers.
 * **Fretboard** — SVG rosewood/ebony/maple/"studio" neck, metallic wound/plain strings, fret wires, inlays (double at 12/24), 12/15/21/22/24 frets, visible-range selection, realistic or equal spacing, left/right-handed, zoom, full screen, marker size, customisable colours, six label modes.
 * **Position modes** — A Exact pitch · B All octaves · C Fret range · D Smart (weighted estimate with confidence + faint alternatives, never shown as confirmed) · E MIDI per-string.
+* **Smart position tracking** — keeps several fingering paths (beam search) so later notes can fix the tablature of earlier ones; shows an *estimated* playing region you can lock; tab corrections re-anchor the estimate and are learned on this device (Settings → Position estimation → Forget). Optional string-timbre calibration (**experimental**, off by default). The V1 greedy estimator remains as a fallback.
 * **Detection modes** — Single note (fast, default) · Polyphonic (**experimental**, harmonic-summation multi-pitch, ~170 ms window) · Auto · hybrid (**experimental**: single-note path for lines, switches to the polyphonic set on strums and double stops) · MIDI. One input state machine (`store/InputStateMachine.ts`) decides which input may add notes, so MIDI never leaks into audio mode, nothing arrives after Stop, and a superseded start (device switch, double click) cannot take over.
 * **Detection profiles** (Settings) — Clean electric (default), Acoustic, Lead / fast, Distorted, Chords, Legacy (the pre-V2 tracker, kept as a fallback) and Custom (sliders for the tracker parameters). Each profile's fast-solo benchmark score is in BENCHMARKS.md.
 * **Any tuning** — the detectors search the range of *your* instrument (tuning, string count, fret count, capo, A4, plus a 3-semitone bend allowance), so Drop C, B standard, 7-string and 24-fret bends are covered. The analysis window and the high-pass filter adapt when a very low string needs it.

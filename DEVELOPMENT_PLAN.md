@@ -64,8 +64,34 @@ Not done in Phase 2 (moved on, with reasons):
 - **Adaptive window and gate.** These were not attempted. The Lead profile covers the short-window case.
 - **String-skip regression.** Precision on string skipping fell 0.63 → 0.53, with more duplicates and octave errors when the previous string keeps ringing loudly. This is the top remaining mono problem.
 
-## Phase 3 — Position intelligence ⏳
-Beam search / Viterbi over fretboard paths, playing-region tracking with lock, optional timbre calibration, user corrections that re-rank.
+## Phase 3 — Intelligent guitar position detection ✅ (with documented limitations)
+
+Numbers are in BENCHMARKS.md: the position benchmark has 13 hand-written phrases plus 60 generated ones. All are synthetic fingerings, not real-guitar data.
+
+1. ✅ **Multi-hypothesis tracking (§14).** `PositionTracker` runs a beam search over fingering paths (an HMM-style model: positions are hidden states, and each path carries its own hand position).
+   - Fingering paths kept is configurable from 1 to 32; the default is 8.
+   - The live display shows the best current position immediately, with alternatives.
+   - Later notes revise earlier tab entries, which are marked "refined". User-corrected and MIDI-confirmed entries are never revised.
+   - Tablature accuracy with no hints: 65.5% → 79.4% (hand-written) and 45.2% → 52.9% (generated). The live display is about level with V1.
+   - The V1 greedy estimator is kept as a selectable fallback (Settings → Position estimation).
+2. ✅ **Playing region (§15).** `RegionTracker` turns the hand estimate into a named 5-fret region.
+   - It moves only after 3 notes in a new area, or immediately for a jump of 6 or more frets.
+   - A lock button sits next to the estimated region in smart mode. A locked region restricts the estimate.
+   - It is always labelled "Est. region", because it comes from pitch and phrase continuity only.
+3. 🧪 **String timbre (§16) — EXPERIMENTAL.**
+   - Harmonic-balance features are computed at each note-on in the worker (8 Goertzel harmonics).
+   - A calibration in Settings asks the player to play A3 and E4 on 4 strings each.
+   - A per-guitar model gives each string a likelihood, using only calibrated pitches within ±4 semitones.
+   - In the tracker this is capped, supporting evidence only. It is off by default and has not been validated on a real guitar.
+   - Inharmonicity, the most physically string-specific cue, was not used: a 2048-sample window cannot resolve it.
+4. ✅ **User correction and learning (§17).** Clicking a tab note offers the other positions of that pitch.
+   - A correction updates the tab, pins that note in the tracker and re-decodes its neighbours.
+   - It also records a preference per pitch and hand area, stored on this device only. "Forget" in Settings clears it.
+
+Limitations:
+- Pitch alone cannot tell the same phrase played in two positions apart. Without a hint, online accuracy stays near 46–66%. One correction or a region lock gives 77–92%.
+- The fitted weights come from synthetic phrases. They need re-fitting on real labelled playing (Phase 11 dataset).
+- With a region locked, the beam's live display is 3 points below V1 on the hand-written set.
 
 ## Phase 4 — Polyphonic chord intelligence ⏳
 False-harmonic rejection (Drop C test still shows a spurious G3/C#6, see BENCHMARKS.md), constrained chord fingering solver, inversion / bass / alternative names.
@@ -73,7 +99,8 @@ False-harmonic rejection (Drop C test still shows a spurious G3/C#6, see BENCHMA
 ## Phases 5–12 ⏳
 Performance Mode UI, display modes and themes, auto-scroll/zoom, render performance, theory assistant, backing tracks, learning mode, offline file analysis, tab editing/export, overlay heartbeat + optional WebSocket bridge, webcam, computer-vision experiments, analytics, CI (started: `.github/workflows/ci.yml`), PWA, docs.
 
-## Known limitations after Phase 2
+## Known limitations after Phase 3
+- Position estimates are pitch + continuity heuristics fitted on synthetic fingerings; real-guitar string/fret accuracy is not measured yet.
 - Fast-solo F1 is 0.55 at 50–99 ms per note (≥ 12 notes/s); octave errors on pentatonic and string-skip lines remain ~100–150 per 1 200 notes.
 - Auto (hybrid) mode is experimental and below Polyphonic on chords.
 - All detection accuracy numbers are from synthetic plucks and a generated WAV. No real-guitar recordings are in the repo yet.

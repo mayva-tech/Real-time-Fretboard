@@ -98,6 +98,16 @@ try {
   check('No spurious notes in live mode', unexpected.length <= 1, `${notes.length} note-ons, unexpected: ${unexpected.map((n) => n.midi).join(',') || 'none'}`);
   check('All live notes are tagged as live audio (acceptance 13)', notes.every((n) => n.source === 'live'));
 
+  // Phase 3: smart mode shows an estimated playing region that can be locked
+  const regionText = await page.textContent('[data-testid=playing-region]').catch(() => null);
+  await page.click('[data-testid=region-lock]').catch(() => {});
+  const locked = await page.evaluate(() => window.fretboardLive.settingsStore?.get().regionLock ?? null);
+  await page.waitForTimeout(150);
+  const unlockErr = await page.click('[data-testid=region-lock]').then(() => '', (e) => String(e).slice(0, 80));
+  await page.waitForTimeout(150);
+  const unlocked = await page.evaluate(() => window.fretboardLive.settingsStore.get().regionLock);
+  check('Playing region is estimated in smart mode and can be locked / unlocked', !!regionText && /Frets|Open/.test(regionText) && Array.isArray(locked) && unlocked === null, `${(regionText ?? '').replace(/\s+/g, ' ')} · lock ${JSON.stringify(locked)} → ${JSON.stringify(unlocked)} ${unlockErr}`);
+
   // A3 in exact mode lights all four A3 positions
   await page.selectOption('[data-testid=position-mode]', 'exact');
   let a3cells = [];

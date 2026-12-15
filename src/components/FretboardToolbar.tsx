@@ -1,6 +1,7 @@
 import { ArrowLeftRight, ExternalLink, Maximize2, Minimize2, Minus, Plus, RectangleHorizontal, RectangleVertical } from 'lucide-react';
 import { setSettings, useSettings, type LabelMode, type PositionMode } from '../store/AppStore';
 import { Segmented, Select } from './ui';
+import { PlayingRegionBadge } from './PlayingRegionBadge';
 
 export const LABEL_OPTIONS: { value: LabelMode; label: string }[] = [
   { value: 'name', label: 'Note names' },
@@ -50,6 +51,7 @@ export function FretboardToolbar({ onFullscreen, fullscreen, compact }: { onFull
           <div className="w-36"><Select ariaLabel="Position mode" testId="position-mode" value={s.positionMode} onChange={(v) => setSettings({ positionMode: v })} options={POSITION_OPTIONS} className="!py-1 !text-xs" /></div>
         </>
       )}
+      {s.positionMode === 'smart' && <PlayingRegionBadge />}
       {s.positionMode === 'range' && (
         <span className="inline-flex items-center gap-1 rounded-md bg-sky-500/10 px-2 py-1 text-sky-300 ring-1 ring-sky-400/30">
           Play region

@@ -23,3 +23,7 @@ alwaysApply: false
 - `AudioProcessor.configure()` classifies changes (`classifyConfigChange`): light (gate, clarity) must not interrupt a sustained note; full (A4, mode, range) resets mono + poly state. `NoteTracker.reset()` must clear every field (a test compares `debugInternals()` to a fresh tracker).
 - The worker must answer `init` with `ready`; the engine times out after 4 s. Engine faults go to `LiveController.onEngineFault` (auto-restart ≤ 2/min, then error).
 - Channel selection lives in the worklet (`channel`: 'auto' | 'mix' | index). Auto uses hysteresis; keep the worklet test in `range-reset.test.ts` passing.
+
+- Position estimation (src/guitar): `PositionService` is the controller's single entry point. It holds `PositionTracker`, a beam search (`DEFAULT_WEIGHTS` were fitted; `LEGACY_WEIGHTS` with width 1 reproduces the greedy estimator) and the V1 `PositionEstimator` as a fallback. It also holds `RegionTracker` (estimated region with lock) and `PositionPreferences` (learned corrections in localStorage).
+- Refinements may rewrite estimated tab entries; they must never touch `confirmed` (MIDI) or `edited` (user) entries. Run `src/tests/phase3-position.test.ts` and the position benchmark when you change costs.
+- `TimbreFeatures` and `TimbreModel` are EXPERIMENTAL. Timbre is capped supporting evidence and off by default. Never present it as string identification.

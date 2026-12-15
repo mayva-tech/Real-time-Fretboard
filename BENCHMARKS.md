@@ -13,6 +13,7 @@ Environment for the runs below: cloud Linux container, 4 vCPU Intel Xeon @ 2.1 G
 | Real-browser acceptance + latency (generated guitar WAV as fake mic) | `npm run test:e2e` |
 | Fast-solo benchmark (7 200 notes, writes `bench-results/solo-<label>.md/.json`) | `npm run bench` (env: `BENCH_LABEL`, `BENCH_PROFILE=lead`, `BENCH_MODE=auto\|poly`, `BENCH_CFG='{"tracker":{...}}'`) |
 | Chord benchmark (mono vs poly vs auto) | `npm run bench` → `bench-results/chords.md` |
+| Position benchmark (string/fret choice, greedy vs beam) | `npm run bench` → `bench-results/position-<label>.md` |
 | External-model evaluation | `ML_DIR=/tmp/ml/data npm run bench` (exports signals), run the model, then `ML_DIR=… ML_RESULTS=…json npm run bench` |
 
 `npm run bench` runs `src/benchmarks/pipeline.bench.test.ts`. It feeds Karplus-Strong-style plucks (`synthPluck`) through the same `AudioProcessor` the worker uses, at 48 kHz, hop 512, MPM @ 2048, and scores note-ons against ground truth (±120 ms onset tolerance).
@@ -170,6 +171,50 @@ Reading:
 - The tab-transcription models are offline and research-grade, with no browser build.
 - None justified integration without real-guitar recordings to measure against (Phase 11 dataset).
 
+
+## Phase 3 — position benchmark (§14–17)
+
+`npm run bench` → `bench-results/position-<label>.md` (`src/benchmarks/position.bench.test.ts`, corpus in `positionCorpus.ts`). It scores which string (and so which fret) the app picks for each note, against two sets of phrases:
+
+- **Hand-written** (13 phrases, 267 notes): common idioms written out with the usual fingering. These include pentatonic boxes at the 5th, 7th–10th and 12th fret, open-position scales, 3-notes-per-string, a blues lick with hammer-ons and pull-offs, B-string slides, moving triads, a string-skipping arpeggio, an open low-E riff and a 12th–17th fret sweep.
+- **Generated** (60 phrases, 1 440 notes): seeded random walks through real scale patterns (pentatonic boxes, 3-notes-per-string), with position shifts.
+
+**What this can and cannot show.** From pitch alone, many phrases have more than one valid fingering: the same box can be played in another position with identical pitches. So "correct" here means "the conventional fingering", and no engine can reach 100% without extra information. That information is what the hint columns model:
+- **first note corrected:** the player fixes one note.
+- **region locked:** the player locks the playing area.
+
+No real-guitar data was used.
+
+Metrics:
+- **online:** the position shown the moment the note arrives, which is what the live fretboard displays.
+- **refined:** the final position in the tablature, after later notes are allowed to revise earlier ones.
+- **unplayable jumps:** consecutive fretted notes less than 0.2 s apart that are shown more than 5 frets apart.
+
+| Set | Hints | Greedy V1 online | Beam 8 (default) online | Greedy V1 tab | Beam 8 tab |
+|---|---|---|---|---|---|
+| hand-written | none | 65.5% | 66.3% | 65.5% | **79.4%** |
+| hand-written | first note corrected | 86.9% | 86.5% | 86.9% | 87.6% |
+| hand-written | region locked | 92.1% | 88.8% | 92.1% | 91.4% |
+| generated | none | 45.2% | 46.5% | 45.2% | **52.9%** |
+| generated | first note corrected | 76.5% | 79.5% | 76.5% | 77.4% |
+| generated | region locked | 82.4% | 81.8% | 82.4% | 85.2% |
+
+Reading:
+- **The main gain is in the tablature.** Without hints, later notes fix earlier guesses: +13.9 points on the hand-written phrases and +7.7 on the generated ones.
+  - Blues lick in box 1: 18.8% → 100%.
+  - A minor box 2: 58% → 100%.
+- **The live display is about level with the greedy estimator** (−3.3 to +3.0 points depending on the hint). A note shown live cannot use notes that have not been played yet.
+- **With a locked region, the greedy V1 is slightly better live on the hand-written set** (92.1% vs 88.8%, about 9 notes).
+- One correction or a locked region helps far more than the choice of engine. That is why both are now one click away: the tab correction and the 🔒 next to the estimated region.
+- Width: 8 paths is the default. 16 scores higher on hand-written tabs (84.3%) and lower on generated ones (51.9%), so the difference is within corpus noise.
+
+**Weights.** Using the beam with the V1 cost weights unchanged makes the tablature better but the live display worse (62.5% / 44.0%). The default weights were fitted by coordinate search on the generated set, and the hand-written set was held out to check them.
+- Changes: no per-fret distance or string-change cost, a stronger legato same-string bonus, a 1.2 shift cost, and a slower hand-follow of 0.25.
+- A second search round raised the generated-set score but lowered the held-out set, so it was discarded as overfitting.
+
+**Not measured:**
+- String-timbre evidence. The calibration and model exist but are experimental and off by default. Synthetic plucks cannot show whether real strings differ enough, so this needs recordings from a real guitar.
+- Region-change smoothness on real playing.
 
 ## Not measured yet (needs a physical guitar or recordings)
 

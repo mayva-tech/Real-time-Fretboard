@@ -1,0 +1,76 @@
+import { PositionEstimator, type EstimatorContext } from '../guitar/PositionEstimator';
+import { PositionTracker } from '../guitar/PositionTracker';
+import type { Phrase } from './positionCorpus';
+
+/**
+ * Scores a position engine against fingered phrases.
+ * - online: the position shown the moment the note arrives (what the live fretboard displays)
+ * - refined: the final best path (what the tablature ends up with after later notes refine it)
+ * - string: the string is right (fret follows from string + pitch, so position = string here)
+ * - jumps: consecutive fretted notes < 0.2 s apart shown > 5 frets apart (an unplayable display)
+ *
+ * Options model what the app lets the player add: `correctFirst` = the player fixes the
+ * first wrongly placed note (user correction); `region` = the player locks the playing region.
+ */
+export interface PositionScore {
+  notes: number;
+  online: number;
+  refined: number;
+  jumps: number;
+  /** tab entries rewritten after they were first shown */
+  rewrites: number;
+}
+
+export type Engine = 'greedy' | { width: number; weights?: import('../guitar/PositionTracker').CostWeights };
+
+export interface ScoreOptions {
+  correctFirst?: boolean;
+  region?: boolean;
+}
+
+export function scorePhrase(p: Phrase, engine: Engine, opts: ScoreOptions = {}): PositionScore {
+  const fretted = p.notes.filter((n) => n.fret > 0).map((n) => n.fret);
+  const range: [number, number] | null = opts.region && fretted.length ? [Math.min(...fretted), Math.max(...fretted)] : null;
+  const ctx: EstimatorContext = { tuning: p.tuning, fretCount: 22, capo: 0, range, style: 'balanced' };
+  let online = 0, rewrites = 0, jumps = 0;
+  const shown: { string: number; fret: number }[] = [];
+  const final: { string: number; fret: number }[] = [];
+  let corrected = !opts.correctFirst;
+  if (engine === 'greedy') {
+    const e = new PositionEstimator();
+    for (const n of p.notes) {
+      const est = e.estimate(n.midi, ctx, n.time, n.legato);
+      let pos = est.best ? { string: est.best.string, fret: est.best.fret } : { string: -1, fret: -1 };
+      if (!corrected && pos.string !== n.string) { pos = { string: n.string, fret: n.fret }; corrected = true; }
+      if (pos.string >= 0) e.commit({ ...pos, midi: n.midi }, n.time, 0);
+      shown.push(pos);
+      final.push(pos);
+    }
+  } else {
+    const t = new PositionTracker({ width: engine.width, window: 1e9, weights: engine.weights });
+    for (const n of p.notes) {
+      const r = t.push(n.midi, ctx, n.time, n.legato);
+      rewrites += r.refined.length;
+      let pos = r.best ? { string: r.best.string, fret: r.best.fret } : { string: -1, fret: -1 };
+      if (!corrected && pos.string !== n.string) {
+        t.constrain(r.index, { string: n.string, fret: n.fret });
+        pos = { string: n.string, fret: n.fret };
+        corrected = true;
+      }
+      shown.push(pos);
+    }
+    for (const x of t.bestPath()) final[x.index] = x;
+  }
+  p.notes.forEach((n, i) => {
+    if (shown[i].string === n.string) online++;
+    if (i > 0 && n.time - p.notes[i - 1].time < 0.2 && shown[i].fret > 0 && shown[i - 1].fret > 0 && Math.abs(shown[i].fret - shown[i - 1].fret) > 5) jumps++;
+  });
+  let refined = 0;
+  p.notes.forEach((n, i) => { if (final[i] && final[i].string === n.string) refined++; });
+  return { notes: p.notes.length, online, refined, jumps, rewrites };
+}
+
+export function sumPosition(xs: PositionScore[]): PositionScore {
+  return xs.reduce((a, b) => ({ notes: a.notes + b.notes, online: a.online + b.online, refined: a.refined + b.refined, jumps: a.jumps + b.jumps, rewrites: a.rewrites + b.rewrites }),
+    { notes: 0, online: 0, refined: 0, jumps: 0, rewrites: 0 });
+}

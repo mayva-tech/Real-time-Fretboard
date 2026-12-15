@@ -26,6 +26,8 @@ export interface NoteOnEvent {
   articulation: Articulation;
   /** true when the articulation is a heuristic estimate from audio */
   estimated: boolean;
+  /** string-timbre features of the attack window (see TimbreFeatures), added by AudioProcessor */
+  timbre?: number[] | null;
 }
 
 export interface NoteOffEvent {

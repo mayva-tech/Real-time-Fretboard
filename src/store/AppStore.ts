@@ -2,6 +2,7 @@ import { createStore, useStore } from './createStore';
 import type { PitchAlgorithm } from '../audio/PitchDetector';
 import type { DetectionMode } from '../audio/AudioProcessor';
 import type { PlayingStyle } from '../guitar/PositionEstimator';
+import type { Region } from '../guitar/PlayingRegion';
 import type { TrackerState } from '../audio/NoteTracker';
 import { NoteTracker } from '../audio/NoteTracker';
 import type { TechniqueState } from '../guitar/TechniqueDetector';
@@ -53,6 +54,14 @@ export interface Settings {
   positionMode: PositionMode;
   playRange: [number, number];
   playingStyle: PlayingStyle;
+  /** 'beam' = multi-hypothesis tracker (V2), 'greedy' = the V1 estimator (fallback) */
+  positionEngine: 'beam' | 'greedy';
+  /** fingering paths kept by the beam tracker */
+  positionHypotheses: number;
+  /** manually locked playing region (frets), or null to follow the estimate */
+  regionLock: [number, number] | null;
+  /** EXPERIMENTAL: use the string-timbre calibration as extra evidence */
+  timbreEvidence: boolean;
   showAlternatives: boolean;
   showRecent: boolean;
   // theory
@@ -132,6 +141,10 @@ export const DEFAULT_SETTINGS: Settings = {
   positionMode: 'smart',
   playRange: [5, 9],
   playingStyle: 'balanced',
+  positionEngine: 'beam',
+  positionHypotheses: 8,
+  regionLock: null,
+  timbreEvidence: false,
   showAlternatives: true,
   showRecent: true,
   keyPc: 9,
@@ -326,6 +339,13 @@ export interface LiveState {
   midiInputs: { id: string; name: string }[];
   midiStatus: string;
   heat: Record<string, number>;
+  /** estimated playing region (never a measured hand position) */
+  region: Region | null;
+  /** number of learned fingering corrections stored locally */
+  learnedCorrections: number;
+  /** string-timbre calibration samples stored, and the step waiting for a note */
+  timbreSamples: number;
+  timbreCapture: { midi: number; string: number } | null;
   sessionStart: number | null;
   noteDurationMs: number;
 }
@@ -360,6 +380,10 @@ export const liveStore = createStore<LiveState>({
   midiInputs: [],
   midiStatus: 'Not connected',
   heat: {},
+  region: null,
+  learnedCorrections: 0,
+  timbreSamples: 0,
+  timbreCapture: null,
   sessionStart: null,
   noteDurationMs: 0,
 });

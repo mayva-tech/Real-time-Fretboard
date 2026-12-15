@@ -11,6 +11,8 @@ export interface TabEvent {
   confirmed: boolean;
   /** true once the user manually corrected the position */
   edited?: boolean;
+  /** true when later notes revised the estimated position (multi-hypothesis tracker) */
+  refined?: boolean;
   articulation?: string;
   /** 0..1. Real MIDI velocity for MIDI notes; an RMS-based estimate for audio (see `velocityEstimated`). Never the detection confidence. */
   velocity?: number;

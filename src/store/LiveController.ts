@@ -7,7 +7,10 @@ import { trackerFor } from '../audio/DetectionProfiles';
 import { NoteTracker } from '../audio/NoteTracker';
 import { describeMicError, listInputDevices, queryMicPermission } from '../audio/AudioInputManager';
 import { MidiEngine, type MidiNoteEvent } from '../midi/MidiEngine';
-import { PositionEstimator } from '../guitar/PositionEstimator';
+import { PositionService } from '../guitar/PositionService';
+import { PositionPreferences } from '../guitar/PositionPreferences';
+import { TimbreModel } from '../guitar/TimbreModel';
+import type { EstimatorContext } from '../guitar/PositionEstimator';
 import { TechniqueDetector } from '../guitar/TechniqueDetector';
 import { patternPositions } from '../guitar/FretboardModel';
 import { positionsForMidi } from '../guitar/FretboardMapper';
@@ -57,7 +60,8 @@ let nextId = 1;
 class Controller {
   engine: AudioEngine | null = null;
   midi: MidiEngine | null = null;
-  estimator = new PositionEstimator();
+  /** fretboard-position estimation (multi-hypothesis tracker or V1 greedy fallback) */
+  positions = new PositionService(typeof window !== 'undefined' ? PositionPreferences.load() : new PositionPreferences());
   technique = new TechniqueDetector();
   overlay = new OverlayBridge();
   private listeners = new Set<Listener>();
@@ -81,6 +85,9 @@ class Controller {
 
   constructor() {
     this.unsubscribeSettings = settingsStore.subscribe(() => this.onSettings());
+    const s0 = settingsStore.get();
+    this.positions.configure(s0.positionEngine, s0.positionHypotheses);
+    liveStore.set({ learnedCorrections: this.positions.prefs.size, timbreSamples: this.timbre.samples.length });
     if (typeof window !== 'undefined') {
       this.cleanupTimer = setInterval(() => this.cleanupReleased(), 500);
       navigator.mediaDevices?.addEventListener?.('devicechange', () => void this.refreshDevices());
@@ -157,7 +164,7 @@ class Controller {
       return;
     }
     if (eng.tone) eng.tone.onSchedule = (t) => this.pendingTones.push({ midi: t.midi, audioTime: t.audioTime });
-    this.estimator.reset();
+    this.resetPositions();
     const range = rangeFor({ tuning: s.tuning, fretCount: s.fretCount, capo: s.capo, a4: s.a4 });
     const win = eng.windowSize || s.bufferSize;
     liveStore.set({
@@ -204,7 +211,7 @@ class Controller {
       liveStore.set({ error: msg, midiStatus: 'No MIDI inputs found' });
       return;
     }
-    this.estimator.reset();
+    this.resetPositions();
     liveStore.set({ midiStatus: 'Connected', sessionStart: liveStore.get().sessionStart ?? performance.now() });
     this.dispatch({ type: 'READY', generation: gen });
   }
@@ -325,6 +332,8 @@ class Controller {
     const s = settingsStore.get();
     const p = this.prevSettings;
     this.prevSettings = s;
+    if (s.positionEngine !== p.positionEngine || s.positionHypotheses !== p.positionHypotheses) this.positions.configure(s.positionEngine, s.positionHypotheses);
+    if (s.regionLock !== p.regionLock) this.updateRegion(s, false);
     const st = liveStore.get().input;
     const active = st.phase === 'running' || st.phase === 'initializing' || st.phase === 'error';
 
@@ -462,7 +471,7 @@ class Controller {
       this.pendingTones = this.pendingTones.filter((t) => arrivalAudioTime - t.audioTime < 2);
     }
     const legato = ev.articulation !== 'picked';
-    const note = this.makeNote(ev.midi, ev.freq, source, ev.confidence, undefined, legato, ev.time);
+    const note = this.makeNote(ev.midi, ev.freq, source, ev.confidence, undefined, legato, ev.time, false, ev.timbre ?? null);
     note.detection = { kind: 'mono-pitch', clarity: ev.confidence, pitchConfidence: ev.confidence };
     note.velocity = ev.velocity;
     note.velocityEstimated = true;
@@ -653,25 +662,115 @@ class Controller {
 
   // ------------------------------------------------------------------ note bookkeeping
 
-  private makeNote(midi: number, freq: number, source: Source, confidence: number, exact: { string: number; fret: number } | undefined, legato: boolean, audioTime: number, poly = false): ActiveNote {
+  private positionContext(s: Settings): EstimatorContext {
+    return {
+      tuning: s.tuning, fretCount: s.fretCount, capo: s.capo,
+      // a locked region, the chosen playing range, or else the visible part of the neck when the view is narrowed
+      range: s.regionLock ?? (s.positionMode === 'range' ? s.playRange : s.viewRange[0] > 0 || s.viewRange[1] < s.fretCount ? s.viewRange : null),
+      style: s.playingStyle, pattern: s.showScale ? patternPositions(s) ?? undefined : undefined,
+    };
+  }
+
+  private updateRegion(s: Settings, openNote: boolean): void {
+    const region = this.positions.updateRegion(s.fretCount, openNote, s.regionLock);
+    const cur = liveStore.get().region;
+    if (region && (!cur || cur.lo !== region.lo || cur.hi !== region.hi || cur.locked !== region.locked)) liveStore.set({ region });
+  }
+
+  /** Later notes revised earlier estimated positions: update the tablature and history (never user-corrected or MIDI-confirmed entries). */
+  private applyRefinements(refined: { id: number; string: number; fret: number }[]): void {
+    if (!refined.length) return;
+    const byId = new Map(refined.map((r) => [r.id, r]));
+    liveStore.set((l) => ({
+      tab: l.tab.map((t) => {
+        const r = byId.get(t.id);
+        return r && !t.confirmed && !t.edited && (t.string !== r.string || t.fret !== r.fret) ? { ...t, string: r.string, fret: r.fret, refined: true } : t;
+      }),
+      history: l.history.map((h) => {
+        const r = byId.get(h.id);
+        return r && h.estimated ? { ...h, string: r.string, fret: r.fret } : h;
+      }),
+    }));
+  }
+
+  private resetPositions(): void {
+    const s = settingsStore.get();
+    this.positions.configure(s.positionEngine, s.positionHypotheses);
+    this.positions.reset();
+    liveStore.set({ region: null, learnedCorrections: this.positions.prefs.size });
+  }
+
+  /** Hand centre estimate (fret) used by the improvisation panel. */
+  get hand(): number | null {
+    return this.positions.hand;
+  }
+
+  /**
+   * The player corrected the position of a tablature note. Updates the tab entry,
+   * re-anchors the position tracker, learns the preference (stored locally) and
+   * applies any revisions of neighbouring estimated notes.
+   */
+  correctPosition(id: number, string: number, fret: number, learn = true): void {
+    const s = settingsStore.get();
+    const t = liveStore.get().tab.find((x) => x.id === id);
+    if (!t || s.tuning[string] + fret !== t.midi) return;
+    liveStore.set((l) => ({
+      tab: l.tab.map((x) => (x.id === id ? { ...x, string, fret, edited: true } : x)),
+      history: l.history.map((h) => (h.id === id ? { ...h, string, fret } : h)),
+    }));
+    const refined = this.positions.correct(id, t.midi, { string, fret }, t.audioTime ?? 0, s.capo, learn);
+    this.applyRefinements(refined);
+    liveStore.set({ learnedCorrections: this.positions.prefs.size });
+  }
+
+  /** EXPERIMENTAL string-timbre calibration (local only). */
+  timbre = typeof window !== 'undefined' ? TimbreModel.load() : new TimbreModel();
+  private timbreCapture: { midi: number; string: number } | null = null;
+
+  /** The next detected note of `midi` is recorded as played on `string`. */
+  captureTimbre(midi: number, string: number): void {
+    this.timbreCapture = { midi, string };
+    liveStore.set({ timbreCapture: { midi, string } });
+  }
+
+  clearTimbre(): void {
+    this.timbre.clear();
+    this.timbre.save();
+    this.timbreCapture = null;
+    liveStore.set({ timbreSamples: 0, timbreCapture: null });
+  }
+
+  /** Remove learned fingering preferences (local storage included). */
+  clearLearnedPositions(): void {
+    this.positions.prefs.clear();
+    this.positions.prefs.save();
+    liveStore.set({ learnedCorrections: 0 });
+  }
+
+  private makeNote(midi: number, freq: number, source: Source, confidence: number, exact: { string: number; fret: number } | undefined, legato: boolean, audioTime: number, poly = false, timbre: number[] | null = null): ActiveNote {
     const s = settingsStore.get();
     const note: ActiveNote = { id: nextId++, midi, freq, cents: 0, confidence, start: performance.now(), source, ...(exact ?? {}) };
     if (!exact && !poly) {
-      const est = this.estimator.estimate(midi, {
-        tuning: s.tuning, fretCount: s.fretCount, capo: s.capo,
-        // the playing region, or else the visible part of the neck when the view is narrowed
-        range: s.positionMode === 'range' ? s.playRange : s.viewRange[0] > 0 || s.viewRange[1] < s.fretCount ? s.viewRange : null,
-        style: s.playingStyle, pattern: s.showScale ? patternPositions(s) ?? undefined : undefined,
-      }, audioTime, legato);
+      if (timbre && this.timbreCapture && this.timbreCapture.midi === midi) {
+        // calibration: this note was played on the prompted string
+        this.timbre.add({ midi, string: this.timbreCapture.string, features: timbre });
+        this.timbre.save();
+        this.timbreCapture = null;
+        liveStore.set({ timbreSamples: this.timbre.samples.length, timbreCapture: null });
+      }
+      const evidence = s.timbreEvidence && timbre ? this.timbre.evidence(midi, timbre, s.tuning.length) : null;
+      const est = this.positions.estimate(note.id, midi, { ...this.positionContext(s), ...(evidence ? { stringEvidence: evidence } : {}) }, audioTime, legato);
       if (est.best) {
-        this.estimator.commit(est.best, audioTime, s.capo);
         note.estimate = {
           string: est.best.string, fret: est.best.fret, probability: est.best.probability,
           alternatives: est.alternatives.map((a) => ({ string: a.string, fret: a.fret, probability: a.probability })),
         };
       }
+      this.applyRefinements(est.refined);
+      this.updateRegion(s, est.best?.fret === s.capo);
     } else if (exact) {
-      this.estimator.commit({ ...exact, midi }, audioTime, s.capo);
+      this.positions.exact(note.id, midi, exact, this.positionContext(s), audioTime);
+      this.updateRegion(s, exact.fret === s.capo);
     }
     return note;
   }
@@ -771,7 +870,7 @@ class Controller {
   }
 
   resetSession(): void {
-    this.estimator.reset();
+    this.resetPositions();
     liveStore.set({ history: [], tab: [], tabStart: null, heat: {}, pcHistogram: Array(12).fill(0), sessionStart: null, released: [] });
   }
 

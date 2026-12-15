@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { ExternalLink, RotateCcw } from 'lucide-react';
 import { Badge, Button, Field, Panel, Segmented, Select, Slider, Toggle } from '../components/ui';
 import { DEFAULT_COLORS, DEFAULT_SETTINGS, setSettings, useLive, useSettings, type NoteColors } from '../store/AppStore';
-import { TUNINGS, describeTuning, matchPreset } from '../guitar/TuningManager';
+import { STANDARD, TUNINGS, describeTuning, matchPreset } from '../guitar/TuningManager';
+import { CALIBRATION_STEPS } from '../guitar/TimbreModel';
 import { midiToNoteName } from '../utils/FrequencyUtils';
 import { controller } from '../store/LiveController';
 import { compatibility } from '../audio/AudioInputManager';
@@ -23,11 +24,46 @@ const TRACKER_FIELDS: [keyof TrackerParams, string, number, number, number, (v: 
 
 const NOTE_RANGE = Array.from({ length: 49 }, (_, i) => 28 + i); // E1..E5
 
+/** EXPERIMENTAL: record the same pitch on different strings so timbre can support the position estimate. */
+function TimbreCalibration() {
+  const s = useSettings((x) => x);
+  const samples = useLive((l) => l.timbreSamples);
+  const waiting = useLive((l) => l.timbreCapture);
+  const listening = useLive((l) => l.listening);
+  const standard = s.tuning.join() === STANDARD.strings.join() && s.capo === 0;
+  return (
+    <div className="grid gap-2 rounded-lg p-2 ring-1 ring-white/5" data-testid="timbre-calibration">
+      <div className="flex items-center gap-2 text-xs">
+        <span className="font-medium text-zinc-300">String timbre calibration</span><Badge tone="amber">experimental</Badge>
+        <span className="ml-auto text-zinc-500">{samples} samples</span>
+      </div>
+      <p className="text-[11px] text-zinc-500">Start listening, press a step, then play that note on that string (twice per step is best). Timbre is used only as extra evidence, and only near the calibrated pitches. Not validated on a real guitar yet; stored on this device only.</p>
+      {!standard && <p className="text-[11px] text-amber-300/80">The steps assume standard tuning without capo.</p>}
+      <div className="flex flex-wrap gap-1">
+        {CALIBRATION_STEPS.map((st) => {
+          const active = waiting?.midi === st.midi && waiting.string === st.string;
+          return (
+            <button key={`${st.midi}:${st.string}`} disabled={!listening || !standard} onClick={() => controller.captureTimbre(st.midi, st.string)}
+              className={`rounded px-2 py-0.5 font-mono text-[11px] ring-1 disabled:opacity-40 ${active ? 'bg-amber-500/20 ring-amber-400/50 text-amber-100' : 'ring-white/10 hover:bg-white/5'}`}>
+              {midiToNoteName(st.midi)} · string {s.tuning.length - st.string}, fret {st.fret} ({controller.timbre.count(st.midi, st.string)})
+            </button>
+          );
+        })}
+      </div>
+      <div className="flex items-center gap-2">
+        <Toggle checked={s.timbreEvidence} onChange={(v) => setSettings({ timbreEvidence: v })} label="Use timbre as position evidence" testId="timbre-evidence" />
+        <Button variant="ghost" className="ml-auto !py-0.5 text-xs" disabled={!samples} onClick={() => controller.clearTimbre()}><RotateCcw size={12} /> Clear</Button>
+      </div>
+    </div>
+  );
+}
+
 export function SettingsPage() {
   const s = useSettings((x) => x);
   const midiStatus = useLive((l) => l.midiStatus);
   const midiInputs = useLive((l) => l.midiInputs);
   const listening = useLive((l) => l.listening);
+  const learned = useLive((l) => l.learnedCorrections);
   const [cal, setCal] = useState<string | null>(null);
   const compat = compatibility();
   const preset = matchPreset(s.tuning);
@@ -109,6 +145,26 @@ export function SettingsPage() {
           )}
           <p className="text-[11px] text-zinc-500">Buffer trade-off: 1024 samples ≈ 21 ms at 48 kHz but cannot resolve low E (82 Hz) with YIN; 2048 ≈ 43 ms handles the whole guitar range; 4096 ≈ 85 ms is the most stable for drop tunings.</p>
           <Button variant="ghost" className="justify-self-start" onClick={() => setSettings({ algorithm: DEFAULT_SETTINGS.algorithm, bufferSize: DEFAULT_SETTINGS.bufferSize, highPassHz: DEFAULT_SETTINGS.highPassHz, lowPassHz: DEFAULT_SETTINGS.lowPassHz, clarityThreshold: DEFAULT_SETTINGS.clarityThreshold, gateDb: DEFAULT_SETTINGS.gateDb, inputGainDb: 0, detectionProfile: DEFAULT_SETTINGS.detectionProfile, customTracker: {} })}><RotateCcw size={13} /> Reset audio defaults</Button>
+        </div>
+      </Panel>
+
+      <Panel title="Position estimation" testId="position-settings">
+        <div className="grid gap-3">
+          <Field label="Engine">
+            <Select ariaLabel="Position engine" testId="position-engine" value={s.positionEngine} onChange={(v) => setSettings({ positionEngine: v })} options={[
+              { value: 'beam', label: 'Multi-hypothesis (V2)' }, { value: 'greedy', label: 'Greedy (V1, fallback)' }]} />
+          </Field>
+          {s.positionEngine === 'beam' && (
+            <Field label="Fingering paths kept" hint={String(s.positionHypotheses)}>
+              <Slider ariaLabel="Fingering paths kept" testId="position-hypotheses" value={s.positionHypotheses} min={1} max={32} step={1} onChange={(v) => setSettings({ positionHypotheses: v })} />
+            </Field>
+          )}
+          <p className="text-[11px] text-zinc-500">Positions are estimates from pitch and phrase continuity. With several paths kept, later notes can revise the tablature of earlier ones; the live display is never moved backwards.</p>
+          <div className="flex items-center gap-2 text-xs text-zinc-400">
+            <span data-testid="learned-count">Learned corrections: {learned}</span>
+            <Button variant="ghost" className="!py-0.5 text-xs" disabled={!learned} onClick={() => controller.clearLearnedPositions()}><RotateCcw size={12} /> Forget</Button>
+          </div>
+          <TimbreCalibration />
         </div>
       </Panel>
 

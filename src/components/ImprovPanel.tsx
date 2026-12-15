@@ -35,7 +35,7 @@ export function ImprovPanel() {
   const chord = s.progression[idx % Math.max(1, s.progression.length)];
   const note = active[active.length - 1];
   const adv = note && chord ? adviseNote(mod12(note.midi), ctx, chord.rootPc, CHORD_BY_ID[chord.typeId]) : null;
-  const hand = controller.estimator.hand;
+  const hand = controller.hand;
 
   return (
     <Panel title="Improvisation assistant" testId="improv-panel" right={<Toggle checked={s.improvEnabled} onChange={(v) => setSettings({ improvEnabled: v })} label="" testId="toggle-improv" />}>

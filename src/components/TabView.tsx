@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Download, Pause, Play, Circle, Trash2 } from 'lucide-react';
 import { liveStore, useLive, useSettings } from '../store/AppStore';
-import { toAsciiTab, toJson, toMidiFile, type TabEvent } from '../guitar/TablatureGenerator';
+import { toAsciiTab, toJson, toMidiFile } from '../guitar/TablatureGenerator';
 import { positionsForMidi } from '../guitar/FretboardMapper';
 import { controller } from '../store/LiveController';
 import { Badge, Button, Panel } from './ui';
@@ -26,7 +26,6 @@ export function TabView() {
   const selected = tab.find((t) => t.id === sel) ?? null;
   const alts = selected ? positionsForMidi(selected.midi, s) : [];
 
-  const update = (id: number, patch: Partial<TabEvent>) => liveStore.set((l) => ({ tab: l.tab.map((t) => (t.id === id ? { ...t, ...patch } : t)) }));
   const play = async () => {
     if (!tab.length) return;
     // playback uses the simulation synth (to speakers); never while the microphone is live
@@ -65,7 +64,7 @@ export function TabView() {
           <div className="scrollbar-thin flex max-h-24 flex-wrap gap-1 overflow-auto">
             {tab.slice(-60).map((t) => (
               <button key={t.id} onClick={() => setSel(t.id === sel ? null : t.id)}
-                className={`rounded px-1.5 py-0.5 font-mono text-[11px] ring-1 ${t.id === sel ? 'bg-sky-500/30 ring-sky-400' : t.confirmed ? 'bg-ink-800 text-zinc-100 ring-white/20' : t.edited ? 'bg-ink-800 text-sky-200 ring-sky-400/30' : 'bg-ink-900 italic text-zinc-400 ring-white/5'}`}>
+                className={`rounded px-1.5 py-0.5 font-mono text-[11px] ring-1 ${t.id === sel ? 'bg-sky-500/30 ring-sky-400' : t.confirmed ? 'bg-ink-800 text-zinc-100 ring-white/20' : t.edited ? 'bg-ink-800 text-sky-200 ring-sky-400/30' : `bg-ink-900 italic text-zinc-400 ring-white/5${t.refined ? ' underline decoration-dotted' : ''}`}`} title={t.refined ? 'Position revised by the notes that followed' : undefined}>
                 {s.tuning.length - t.string}/{t.fret}
               </button>
             ))}
@@ -74,14 +73,14 @@ export function TabView() {
             <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">
               Move to:
               {alts.map((a) => (
-                <button key={`${a.string}:${a.fret}`} onClick={() => update(selected.id, { string: a.string, fret: a.fret, edited: true })}
+                <button key={`${a.string}:${a.fret}`} onClick={() => controller.correctPosition(selected.id, a.string, a.fret)}
                   className={`rounded px-2 py-0.5 font-mono ring-1 ${a.string === selected.string ? 'bg-emerald-500/20 ring-emerald-400/40 text-emerald-200' : 'ring-white/10 hover:bg-white/5'}`}>
                   string {s.tuning.length - a.string}, fret {a.fret}
                 </button>
               ))}
             </div>
           )}
-          <p className="mt-2 text-[11px] text-zinc-500">Italic = estimated from audio · bright = confirmed by per-string MIDI · blue = corrected by you.</p>
+          <p className="mt-2 text-[11px] text-zinc-500">Italic = estimated from audio (dotted underline = revised by the notes that followed) · bright = confirmed by per-string MIDI · blue = corrected by you. Corrections also teach the position estimate (stored on this device only; reset in Settings).</p>
         </div>
       )}
     </Panel>

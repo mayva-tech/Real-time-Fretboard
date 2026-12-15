@@ -1,6 +1,7 @@
 import { PitchDetector, type PitchAlgorithm } from './PitchDetector';
 import { NoiseGate, computeRms } from './NoiseGate';
 import { NoteTracker, type NoteEvent, type NoteTrackerOptions, type TrackerState } from './NoteTracker';
+import { timbreFeatures } from './TimbreFeatures';
 import { OnsetDetector } from './OnsetDetector';
 import { HybridFusion, type FusedNote } from './HybridFusion';
 import { PolyphonicDetector, type PolyNote } from './PolyphonicDetector';
@@ -188,6 +189,8 @@ export class AudioProcessor {
       octaveCorrected = r.octaveCorrected;
     }
     const events = this.cfg.mode === 'midi' ? [] : this.tracker.process({ time, rms, freq: rawFreq, clarity, gateOpen, onset });
+    // timbre of the attack window, as optional evidence for the string (computed only at note-ons)
+    for (const ev of events) if (ev.type === 'noteOn') ev.timbre = timbreFeatures(this.frame, ev.freq, this.cfg.sampleRate);
     const procMs = now() - t0;
 
     let poly: PolyNote[] | null = null;
