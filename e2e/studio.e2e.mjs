@@ -13,7 +13,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startMockBackend } from './mock-backend.mjs';
 
@@ -24,7 +24,8 @@ const CHROME = process.env.CHROME_PATH ?? '/usr/bin/google-chrome';
 const PORT = 4180;
 const ORIGIN = `http://localhost:${PORT}`;
 const MOCK = 8799, REAL = 8797, NOTHING = 8798;
-const PY = process.env.BACKEND_PYTHON ?? (existsSync(join(root, 'backend/.venv/bin/python')) ? join(root, 'backend/.venv/bin/python') : 'python3');
+// a relative BACKEND_PYTHON is taken from the current directory (the backend is spawned inside backend/)
+const PY = process.env.BACKEND_PYTHON ? (process.env.BACKEND_PYTHON.includes('/') ? resolve(process.env.BACKEND_PYTHON) : process.env.BACKEND_PYTHON) : (existsSync(join(root, 'backend/.venv/bin/python')) ? join(root, 'backend/.venv/bin/python') : 'python3');
 
 const tmp = mkdtempSync(join(tmpdir(), 'fbl-studio-'));
 const wav = join(tmp, 'song.wav');
@@ -142,6 +143,7 @@ try {
   if (models && existsSync(models)) cpSync(models, join(data, 'models'), { recursive: true });
   backend = spawn(PY, ['-m', 'app'], { cwd: join(root, 'backend'), env: { ...process.env, FRETBOARD_PORT: String(REAL), FRETBOARD_DATA_DIR: data, FRETBOARD_ALLOWED_ORIGINS: ORIGIN }, stdio: ['ignore', 'pipe', 'pipe'] });
   let blog = '';
+  backend.on('error', (e) => { blog += `spawn failed: ${e.message}`; });
   backend.stdout.on('data', (d) => { blog += d; });
   backend.stderr.on('data', (d) => { blog += d; });
   const up = await waitUrl(`http://127.0.0.1:${REAL}/api/v1/health`, 150);
