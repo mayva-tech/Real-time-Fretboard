@@ -124,6 +124,17 @@ Request: generated tab must stay within frets a normal hand can reach, unless th
   - With a locked region the live display moves 91.4% → 91.0% (hand-written) and 84.6% → 84.2% (generated).
 - ⚠️ Not yet checked on a real recording; the bleed scenario is simulated. Real fast position shifts (more than 4 frets inside 0.6 s, not by a slide) will be re-fingered into one position; choose "fast runs only" or turn the limit off for such playing.
 
+### Tab playback and review (user request, 2026-12-17)
+
+Request: in Recording Analysis, play the generated tab, play it together with the recording, and have a review adjust the tab until the two agree; the tab alone should be checkable by ear for whether it sounds playable.
+
+- ✅ **Tab playback** (`analysis/TabSynth.ts`). The tab is rendered as plucked-string audio (Karplus–Strong), played as written: one note per string (the next note on a string stops the last), hammer-ons/pull-offs/slides not re-picked. Playback → **Recording / Tab / Both**, with separate volumes in Both; speed, loop and seek apply to both and the tab stays within 50 ms of the recording. The rendering follows every edit (debounced), so after a correction you hear the new tab. Also works for the live tab opened without a recording (Tab only).
+- ✅ **Review tab against recording** (`analysis/TabReview.ts`). Builds a harmonic pitch map of the recording (16 kHz, 2048-point FFT, 20 ms hop; harmonics 1–6 and odd harmonics 1/3/5 per semitone) and checks every estimated note: octave errors (odd-harmonic test), semitone errors (a neighbour that starts with the note and is clearly stronger), extra notes (pitch neither heard nor starting there), and length (how long the pitch rings). Changed notes get a new string/fret inside the hand span. It runs pass after pass until a pass changes no pitch (at most 4 passes, at most one octave and one semitone change per note, so it cannot oscillate). A run of the same pitch (repeats, tremolo) only changes as a whole. MIDI-confirmed and edited notes are never touched. The whole review is one Undo step; changed notes are marked "reviewed (octave/semitone/length)" in the note table.
+- **Measured** (synthetic, `src/benchmarks/reviewBenchmark.ts`: 6 patterns × clean/distorted × 4 seeds, 90 BPM eighths; tabs with ~15% injected wrong pitches and ~12% extra notes):
+  - Solo: 71% of wrong pitches fixed, 71% of extra notes removed, 0 of 768 correct notes harmed.
+  - With a simulated band (bass on every beat, held chord, noise hits): 53% fixed, 30% of extra notes removed, 2 of 768 correct notes harmed.
+- ⚠️ Heuristic. The "agreement" percentage shown is the review's own criterion (notes it would leave alone), not ground truth. A note masked by other instruments can be judged wrongly, and pitches missing from the tab are not added (in a band mix they would mostly be other instruments). Not yet checked on a real recording. The synth is a plucked-string model, not an amp/guitar simulation; bends and vibrato are played at the fretted pitch.
+
 ## Phase 4 — Polyphonic chord intelligence ✅ (detector gain not achieved; documented)
 
 All numbers are in BENCHMARKS.md.

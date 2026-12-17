@@ -257,6 +257,19 @@ Simulated moderate-tempo solo with band bleed (both corpora replayed at 0.25–0
 
 About 60% of the flagged notes are injected wrong notes; the rest are real notes next to a wrong one. No notes are flagged on the clean corpora. Not measured on a real recording.
 
+### Tab review against the recording (2026-12-17)
+
+`src/benchmarks/reviewBenchmark.ts`: every solo pattern at 90 BPM eighths, clean and distorted, 4 seeds. The input tab is the true notes with injected errors (10% octave, 6% semitone, 12% extra notes at random pitches). Scores after `reviewTab` (default hand span):
+
+| Mix | Notes | Wrong pitches fixed | Extra notes removed | Correct notes harmed |
+|---|---|---|---|---|
+| Solo, clean | 384 | 43 / 59 | 33 / 46 | 0 |
+| Solo, distorted | 384 | 38 / 55 | 27 / 38 | 0 |
+| With band, clean | 384 | 25 / 59 | 6 / 46 | 1 |
+| With band, distorted | 384 | 35 / 55 | 19 / 38 | 1 |
+
+The band is synthetic: a plucked bass on every beat, a held A-minor chord (sines) and decaying noise hits. Tuning: an earlier variant without the onset ("starts here") tests and the repeated-note rule harmed 11 of 192 correct notes in the clean band mix (2 seeds) (mostly octave-down moves onto bass harmonics); the shipped rules harm 1. Not measured on real recordings.
+
 ## Phase 4 — chord intelligence benchmark (§18–20)
 
 `npm run bench` → `bench-results/chord-intel-<label>.md` (`chord-intel.bench.test.ts`, voicings in `chordCorpus.ts`).

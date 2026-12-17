@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, FileAudio, Pause, Play, Printer, Redo2, Repeat, Sparkles, Trash2, Undo2, Wand2 } from 'lucide-react';
+import { Download, FileAudio, Pause, Play, Printer, Redo2, Repeat, ScanSearch, Sparkles, Trash2, Undo2, Wand2 } from 'lucide-react';
 import { FretboardView } from '../components/FretboardView';
 import { Badge, Button, Panel, Segmented, Select, Slider } from '../components/ui';
-import { analysisStore, editTab, loadRecording, openLiveTab, redoTab, runAnalysis, runHarmony, undoTab, useAnalysis } from '../analysis/analysisStore';
+import { analysisStore, canReview, editTab, loadRecording, openLiveTab, redoTab, renderTabAudio, runAnalysis, runHarmony, runTabReview, undoTab, useAnalysis } from '../analysis/analysisStore';
 import { settingsHandSpan, useSettings, type ActiveNote } from '../store/AppStore';
 import { tabPlayability } from '../guitar/Playability';
 import { positionsForMidi } from '../guitar/FretboardMapper';
@@ -24,43 +24,83 @@ const ARTICULATIONS = ['picked', 'hammer-on', 'pull-off', 'slide', 'bend', 'vibr
 export function AnalysisPage() {
   const a = useAnalysis((x) => x);
   const audio = useRef<HTMLAudioElement>(null);
+  const tabAudio = useRef<HTMLAudioElement>(null);
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [rate, setRate] = useState(1);
   const [loop, setLoop] = useState<[number, number] | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [win, setWin] = useState(10);
+  // what to hear: the recording, the generated tab played back, or both together
+  const [listenSel, setListen] = useState<'recording' | 'tab' | 'both'>('recording');
+  const listen = a.url ? listenSel : 'tab';
+  const [recVol, setRecVol] = useState(1);
+  const [tabVol, setTabVol] = useState(0.8);
   const loopRef = useRef(loop);
   useEffect(() => { loopRef.current = loop; }, [loop]);
+  const listenRef = useRef(listen);
+  useEffect(() => { listenRef.current = listen; }, [listen]);
+  const master = useCallback(() => (listenRef.current === 'tab' ? tabAudio.current : audio.current), []);
 
-  // playback clock: requestAnimationFrame while playing, A–B loop
+  // render the tab as audio when it is needed and the tab changed (debounced while editing)
+  const needTab = listen !== 'recording' && a.tab.length > 0;
+  useEffect(() => {
+    if (!needTab) return;
+    const id = setTimeout(renderTabAudio, 250);
+    return () => clearTimeout(id);
+  }, [needTab, a.tab]);
+
+  // playback clock: requestAnimationFrame while playing, A–B loop, tab audio kept in step with the recording
   useEffect(() => {
     if (!playing) return;
     let raf = 0;
     const tick = () => {
-      const el = audio.current;
+      const el = master();
       if (el) {
         const l = loopRef.current;
-        if (l && el.currentTime >= l[1]) el.currentTime = l[0];
+        if (l && el.currentTime >= l[1]) { el.currentTime = l[0]; if (tabAudio.current && el !== tabAudio.current) tabAudio.current.currentTime = l[0]; }
+        const t = tabAudio.current;
+        if (listenRef.current === 'both' && t && el !== t && Math.abs(t.currentTime - el.currentTime) > 0.05) t.currentTime = el.currentTime;
         setTime(el.currentTime);
       }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing]);
-  useEffect(() => { if (audio.current) { audio.current.playbackRate = rate; (audio.current as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = true; } }, [rate, a.url]);
+  }, [playing, master]);
+  useEffect(() => {
+    for (const el of [audio.current, tabAudio.current]) if (el) { el.playbackRate = rate; (el as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = true; }
+  }, [rate, a.url, a.tabAudio?.url]);
+  useEffect(() => { if (audio.current) audio.current.volume = recVol; }, [recVol, a.url]);
+  useEffect(() => { if (tabAudio.current) tabAudio.current.volume = tabVol; }, [tabVol, a.tabAudio?.url]);
 
   const seek = useCallback((t: number) => {
-    const x = Math.max(0, Math.min(t, analysisStore.get().duration));
-    if (audio.current) audio.current.currentTime = x;
+    const st = analysisStore.get();
+    const x = Math.max(0, Math.min(t, st.duration || Infinity));
+    for (const el of [audio.current, tabAudio.current]) if (el && el.readyState > 0) el.currentTime = x;
     setTime(x);
   }, []);
-  const toggle = async () => {
-    const el = audio.current;
-    if (!el) return;
-    if (el.paused) { await el.play().catch(() => undefined); setPlaying(!el.paused); } else { el.pause(); setPlaying(false); }
+  const pauseAll = () => { audio.current?.pause(); tabAudio.current?.pause(); setPlaying(false); };
+  const playAll = async (from: number) => {
+    const els = listen === 'both' ? [audio.current, tabAudio.current] : [master()];
+    for (const el of els) if (el) el.currentTime = from;
+    await Promise.all(els.map((el) => el?.play().catch(() => undefined)));
+    setPlaying(els.some((el) => el && !el.paused));
   };
+  const toggle = async () => {
+    if (playing) pauseAll(); else await playAll(time);
+  };
+  const changeListen = (v: 'recording' | 'tab' | 'both') => { pauseAll(); setListen(v); };
+  // a re-rendered tab (after an edit or a review) reloads its element: carry on from the same place
+  const onTabLoaded = () => {
+    const el = tabAudio.current;
+    if (!el) return;
+    el.currentTime = time;
+    el.playbackRate = rate;
+    el.volume = tabVol;
+    if (playing && listen !== 'recording') void el.play().catch(() => undefined);
+  };
+  const shownDuration = a.duration || a.tab.reduce((m, n) => Math.max(m, n.start + n.duration), 0);
 
   const notes = a.tab;
   const sounding = useMemo<ActiveNote[]>(() => notes.filter((n) => n.start <= time && n.start + Math.max(0.08, n.duration) > time).map((n) => ({
@@ -93,16 +133,26 @@ export function AnalysisPage() {
         <p className="mt-2 text-[11px] text-zinc-500">Everything runs on this device. Notes come from the same detector as live mode; string and fret positions are estimates and can be corrected below. Uses the tuning, capo and detection profile from Settings.</p>
       </Panel>
 
-      {a.url && (
+      {(a.url || notes.length > 0) && (
         <Panel title="Playback" testId="analysis-player">
-          <audio ref={audio} src={a.url} preload="auto" onEnded={() => setPlaying(false)} onPause={() => setPlaying(false)} />
+          {a.url && <audio ref={audio} src={a.url} preload="auto" onEnded={() => { if (listen !== 'tab') setPlaying(false); }} />}
+          {a.tabAudio && <audio ref={tabAudio} src={a.tabAudio.url} preload="auto" data-testid="tab-audio" onLoadedMetadata={onTabLoaded} onEnded={() => { if (listen === 'tab') setPlaying(false); }} />}
           <div className="mb-2 flex flex-wrap items-center gap-3 text-xs text-zinc-400">
-            <Button testId="analysis-play" variant={playing ? 'default' : 'primary'} className="!py-1" onClick={() => void toggle()}>{playing ? <><Pause size={13} /> Pause</> : <><Play size={13} /> Play</>}</Button>
-            <span className="font-mono text-zinc-300" data-testid="analysis-time">{fmt(time)} / {fmt(a.duration)}</span>
+            <Button testId="analysis-play" variant={playing ? 'default' : 'primary'} className="!py-1" disabled={listen !== 'recording' && !a.tabAudio} onClick={() => void toggle()}>{playing ? <><Pause size={13} /> Pause</> : <><Play size={13} /> Play</>}</Button>
+            <span className="font-mono text-zinc-300" data-testid="analysis-time">{fmt(time)} / {fmt(shownDuration)}</span>
+            {notes.length > 0 && (
+              <Segmented size="sm" testId="analysis-listen" value={listen} onChange={changeListen}
+                options={a.url ? [{ value: 'recording', label: 'Recording' }, { value: 'tab', label: 'Tab' }, { value: 'both', label: 'Both' }] : [{ value: 'tab', label: 'Tab' }]} />
+            )}
+            {listen === 'both' && <>
+              <label className="flex w-36 items-center gap-2">Rec.<Slider ariaLabel="Recording volume" value={recVol} min={0} max={1} step={0.05} onChange={setRecVol} /></label>
+              <label className="flex w-36 items-center gap-2">Tab<Slider ariaLabel="Tab volume" value={tabVol} min={0} max={1} step={0.05} onChange={setTabVol} /></label>
+            </>}
             <label className="flex w-48 items-center gap-2">Speed ×{rate.toFixed(2)}<Slider ariaLabel="Playback speed" value={rate} min={0.25} max={1.5} step={0.05} onChange={setRate} /></label>
             <span className="inline-flex items-center gap-1"><Repeat size={12} /> {loop ? `${fmt(loop[0])}–${fmt(loop[1])}` : 'drag on the waveform to loop a section'}</span>
             {loop && <Button className="!py-0.5" onClick={() => setLoop(null)}>Clear loop</Button>}
           </div>
+          {notes.length > 0 && <ReviewBar />}
           {a.peaks && <Waveform peaks={a.peaks} duration={a.duration} time={time} loop={loop} onSeek={seek} onLoop={(l) => { setLoop(l); seek(l[0]); }} />}
           {a.result && <PianoRoll notes={notes} time={time} win={win} duration={a.duration} selected={selected} onSelect={(n) => { setSelected(n.id); seek(n.start); }} />}
           {a.result && (
@@ -229,6 +279,28 @@ function ChordRows({ time, onSeek }: { time: number; onSeek: (t: number) => void
   );
 }
 
+function ReviewBar() {
+  const reviewing = useAnalysis((x) => x.reviewing);
+  const progress = useAnalysis((x) => x.reviewProgress);
+  const review = useAnalysis((x) => x.review);
+  const hasRecording = useAnalysis((x) => !!x.url && !!x.peaks);
+  const sum = review?.passes.reduce((acc, p) => ({ pitch: acc.pitch + p.pitch, octave: acc.octave + p.octave, removed: acc.removed + p.removed, length: acc.length + p.length }), { pitch: 0, octave: 0, removed: 0, length: 0 });
+  return (
+    <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-zinc-400" data-testid="tab-review">
+      <Button testId="tab-review-run" className="!py-1" disabled={reviewing || !hasRecording || !canReview()} onClick={() => void runTabReview()}
+        title="Compare the tab with the recording and correct pitches, extra notes and lengths until they agree">
+        <ScanSearch size={13} /> {reviewing ? `Reviewing ${Math.round(progress * 100)}%` : 'Review tab against recording'}
+      </Button>
+      {review && sum && (
+        <span data-testid="tab-review-result">
+          {review.passes.length} pass{review.passes.length === 1 ? '' : 'es'}: {sum.octave} octave and {sum.pitch} semitone fix{sum.octave + sum.pitch === 1 ? '' : 'es'}, {sum.removed} extra note{sum.removed === 1 ? '' : 's'} removed, {sum.length} length{sum.length === 1 ? '' : 's'} adjusted · recording agrees with {Math.round(review.before * 100)}% → {Math.round(review.after * 100)}% of notes{sum.octave + sum.pitch + sum.removed + sum.length > 0 ? ' (Undo reverts the review)' : ''}
+        </span>
+      )}
+      {!review && <span className="text-zinc-500">Listen to <b>Tab</b> alone to hear whether it sounds playable, or <b>Both</b> to hear it against the recording; the review corrects notes the recording does not support (heuristic).</span>}
+    </div>
+  );
+}
+
 function TabEditor({ time, selected, onSelect }: { time: number; selected: number | null; onSelect: (id: number) => void }) {
   const tab = useAnalysis((x) => x.tab);
   const tempo = useAnalysis((x) => x.tempo);
@@ -315,7 +387,7 @@ function TabEditor({ time, selected, onSelect }: { time: number; selected: numbe
                 <td className="px-2 py-0.5">{n.start.toFixed(2)}</td>
                 <td>{midiToNoteName(n.midi)}</td>
                 <td>{s.tuning.length - n.string}/{n.fret}</td>
-                <td className={n.confirmed ? 'text-zinc-100' : n.edited ? 'text-sky-300' : 'italic text-zinc-400'}>{n.confirmed ? 'MIDI' : n.edited ? 'edited' : `est. ${n.positionScore !== undefined ? Math.round(n.positionScore * 100) + '%' : ''}`}</td>
+                <td className={n.confirmed ? 'text-zinc-100' : n.edited ? 'text-sky-300' : 'italic text-zinc-400'}>{n.confirmed ? 'MIDI' : n.edited ? 'edited' : `est. ${n.positionScore !== undefined ? Math.round(n.positionScore * 100) + '%' : ''}`}{n.reviewed && <span className="ml-1 not-italic text-violet-300" data-reviewed={n.reviewed}>· reviewed ({n.reviewed})</span>}</td>
                 <td>{n.articulation ?? 'picked'}</td>
                 <td>{n.velocity !== undefined ? `${Math.round(n.velocity * 100)}${n.velocityEstimated ? ' (est.)' : ''}` : '—'}</td>
                 <td>{n.detectionConfidence !== undefined ? n.detectionConfidence.toFixed(2) : '—'}</td>
