@@ -26,7 +26,7 @@ describe('multi-hypothesis position tracker', () => {
   it('with one path and the V1 weights it makes the same choices as the greedy estimator', () => {
     for (const p of HAND_WRITTEN.slice(0, 6)) {
       const g = new PositionEstimator();
-      const t = new PositionTracker({ width: 1, weights: LEGACY_WEIGHTS });
+      const t = new PositionTracker({ width: 1, weights: LEGACY_WEIGHTS, handSpan: null });
       for (const n of p.notes) {
         const a = g.estimate(n.midi, ctx, n.time, n.legato);
         g.commit(a.best!, n.time, 0);
@@ -48,7 +48,8 @@ describe('multi-hypothesis position tracker', () => {
   it('benchmark: refined tablature beats the greedy estimator on both corpora (no hints)', () => {
     for (const set of [HAND_WRITTEN, generatedPhrases(60)]) {
       const g = sumPosition(set.map((p) => scorePhrase(p, 'greedy')));
-      const b = sumPosition(set.map((p) => scorePhrase(p, { width: 8 })));
+      // the path model itself (hand-span playability limit off: it trades accuracy for playable tabs, see hand-span.test.ts)
+      const b = sumPosition(set.map((p) => scorePhrase(p, { width: 8, handSpan: null })));
       expect(b.refined / b.notes).toBeGreaterThan(g.refined / g.notes + 0.05);
       // the live display is not worse
       expect(b.online / b.notes).toBeGreaterThanOrEqual(g.online / g.notes - 0.005);
@@ -277,7 +278,7 @@ describe('Phase 3 follow-up: region-locked weights', () => {
       return s.online / s.notes;
     };
     const gen = generatedPhrases(60);
-    expect(rate(gen, { width: 8 })).toBeGreaterThan(rate(gen, 'greedy'));
-    expect(rate(HAND_WRITTEN, { width: 8 })).toBeGreaterThan(rate(HAND_WRITTEN, 'greedy') - 0.01);
+    expect(rate(gen, { width: 8, handSpan: null })).toBeGreaterThan(rate(gen, 'greedy'));
+    expect(rate(HAND_WRITTEN, { width: 8, handSpan: null })).toBeGreaterThan(rate(HAND_WRITTEN, 'greedy') - 0.01);
   });
 });

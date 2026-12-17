@@ -1,5 +1,5 @@
 import { PositionEstimator, type EstimatorContext } from '../guitar/PositionEstimator';
-import { PositionTracker } from '../guitar/PositionTracker';
+import { DEFAULT_HAND_SPAN, PositionTracker } from '../guitar/PositionTracker';
 import type { Phrase } from './positionCorpus';
 
 /**
@@ -19,9 +19,11 @@ export interface PositionScore {
   jumps: number;
   /** tab entries rewritten after they were first shown */
   rewrites: number;
+  /** final-tab note pairs that break the playable hand span (DEFAULT_HAND_SPAN rule) */
+  stretches: number;
 }
 
-export type Engine = 'greedy' | { width: number; weights?: import('../guitar/PositionTracker').CostWeights };
+export type Engine = 'greedy' | { width: number; weights?: import('../guitar/PositionTracker').CostWeights; handSpan?: import('../guitar/PositionTracker').HandSpan | null };
 
 export interface ScoreOptions {
   correctFirst?: boolean;
@@ -49,7 +51,7 @@ export function scorePhrase(p: Phrase, engine: Engine, opts: ScoreOptions = {}):
       final.push(pos);
     }
   } else {
-    const t = new PositionTracker({ width: engine.width, window: 1e9, weights: engine.weights });
+    const t = new PositionTracker({ width: engine.width, window: 1e9, weights: engine.weights, ...(engine.handSpan !== undefined ? { handSpan: engine.handSpan } : {}) });
     for (const [i, n] of p.notes.entries()) {
       const ev = opts.evidence?.(i) ?? null;
       const r = t.push(n.midi, ev ? { ...ctx, ...ev } : ctx, n.time, n.legato);
@@ -70,10 +72,30 @@ export function scorePhrase(p: Phrase, engine: Engine, opts: ScoreOptions = {}):
   });
   let refined = 0;
   p.notes.forEach((n, i) => { if (final[i] && final[i].string === n.string) refined++; });
-  return { notes: p.notes.length, online, refined, jumps, rewrites };
+  return { notes: p.notes.length, online, refined, jumps, rewrites, stretches: countStretches(p.notes, final) };
 }
 
 export function sumPosition(xs: PositionScore[]): PositionScore {
-  return xs.reduce((a, b) => ({ notes: a.notes + b.notes, online: a.online + b.online, refined: a.refined + b.refined, jumps: a.jumps + b.jumps, rewrites: a.rewrites + b.rewrites }),
-    { notes: 0, online: 0, refined: 0, jumps: 0, rewrites: 0 });
+  return xs.reduce((a, b) => ({ notes: a.notes + b.notes, online: a.online + b.online, refined: a.refined + b.refined, jumps: a.jumps + b.jumps, rewrites: a.rewrites + b.rewrites, stretches: a.stretches + b.stretches }),
+    { notes: 0, online: 0, refined: 0, jumps: 0, rewrites: 0, stretches: 0 });
+}
+
+/**
+ * Note pairs in a tab that a hand cannot play: fretted, within `span.shiftSec` of each
+ * other, more than `span.maxStretch` frets apart (open strings and same-string legato
+ * slides exempt). The same rule the tracker's hand-span cost uses.
+ */
+export function countStretches(notes: { time: number; legato?: boolean }[], pos: ({ string: number; fret: number } | undefined)[], span = DEFAULT_HAND_SPAN, capo = 0): number {
+  let n = 0;
+  for (let i = 1; i < notes.length; i++) {
+    const p = pos[i];
+    if (!p || p.fret <= capo) continue;
+    for (let k = i - 1; k >= 0 && notes[i].time - notes[k].time <= span.shiftSec; k--) {
+      const q = pos[k];
+      if (!q || q.fret <= capo) continue;
+      if (k === i - 1 && notes[i].legato && q.string === p.string) continue;
+      if (Math.abs(p.fret - q.fret) > span.maxStretch) n++;
+    }
+  }
+  return n;
 }

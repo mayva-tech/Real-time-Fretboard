@@ -36,9 +36,37 @@ export interface TrackerParams {
   weights?: CostWeights;
   /** notes kept for refinement and re-decoding */
   window: number;
+  /** playable-hand limit; null = off */
+  handSpan?: HandSpan | null;
 }
 
-export const DEFAULT_TRACKER_PARAMS: TrackerParams = { width: 8, window: 24 };
+/**
+ * Playability limit: fretted notes played within `shiftSec` of each other must lie
+ * within `maxStretch` frets (a hand cannot stretch further, nor move that far in that
+ * time). Open strings need no finger and are exempt; so is a legato note on the same
+ * string as the note before it (a slide). It is a strong cost, not a hard rule, so a
+ * path always exists when a phrase really does demand a jump.
+ */
+export interface HandSpan {
+  maxStretch: number;
+  shiftSec: number;
+  /** cost per fret beyond the stretch */
+  penalty: number;
+}
+
+export const DEFAULT_HAND_SPAN: HandSpan = { maxStretch: 4, shiftSec: 0.6, penalty: 20 };
+
+/** Window choices offered in Settings (seconds within which no shift is assumed). */
+export const HAND_SPAN_WINDOWS = { fast: 0.35, normal: 0.6, strict: 1 } as const;
+export type HandSpanStrictness = keyof typeof HAND_SPAN_WINDOWS;
+
+/** The hand-span rule from user settings, or null when it is switched off. */
+export function handSpanFor(enabled: boolean, maxStretch: number, strictness: HandSpanStrictness): HandSpan | null {
+  if (!enabled) return null;
+  return { ...DEFAULT_HAND_SPAN, maxStretch: Math.max(2, Math.min(8, Math.round(maxStretch))), shiftSec: HAND_SPAN_WINDOWS[strictness] ?? DEFAULT_HAND_SPAN.shiftSec };
+}
+
+export const DEFAULT_TRACKER_PARAMS: TrackerParams = { width: 8, window: 24, handSpan: DEFAULT_HAND_SPAN };
 
 /**
  * Weights of the path cost. LEGACY_WEIGHTS = the greedy estimator's hand model.
@@ -218,7 +246,7 @@ export class PositionTracker {
     for (const h of beam) {
       for (const p of cands) {
         const w = this.params.weights ?? (ctx.range ? REGION_WEIGHTS : DEFAULT_WEIGHTS);
-        const c = transitionCost(h, p, o, w) + emissionCost(p, h, o);
+        const c = transitionCost(h, p, o, w) + emissionCost(p, h, o) + (this.params.handSpan ? handSpanCost(h, p, o, this.obs, this.params.handSpan) : 0);
         out.push({ pos: p, hand: nextHand(h, p, o.time, ctx.capo, w), lastTime: o.time, cost: h.cost + c, path: [...h.path, p] });
       }
     }
@@ -308,6 +336,23 @@ function transitionCost(h: Hyp, p: Position, o: Obs, w: CostWeights): number {
     c += Math.abs(p.string - h.pos.string) * w.stringChange;
     // hammer-ons, pull-offs and slides stay on the string
     if (o.legato && p.string === h.pos.string && Math.abs(p.fret - h.pos.fret) <= 5) c -= w.legatoSameString;
+  }
+  return c;
+}
+
+/** Cost of the stretch this note asks of the hand (see HandSpan); path[k] belongs to obs[k]. */
+export function handSpanCost(h: { path: Position[] }, p: Position, o: { time: number; legato: boolean; ctx: TrackerContext }, obs: { time: number }[], span: HandSpan): number {
+  const capo = o.ctx.capo;
+  if (p.fret <= capo) return 0;
+  let c = 0;
+  for (let k = h.path.length - 1; k >= 0; k--) {
+    const t = obs[k]?.time;
+    if (t === undefined || o.time - t > span.shiftSec) break;
+    const q = h.path[k];
+    if (q.fret <= capo) continue;
+    if (k === h.path.length - 1 && o.legato && q.string === p.string) continue; // slide
+    const excess = Math.abs(p.fret - q.fret) - span.maxStretch;
+    if (excess > 0) c += excess * span.penalty;
   }
   return c;
 }

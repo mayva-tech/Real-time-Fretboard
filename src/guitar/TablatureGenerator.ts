@@ -25,6 +25,8 @@ export interface TabEvent {
   audioTime?: number;
   /** where the note came from */
   source?: 'live' | 'simulation' | 'midi' | 'file';
+  /** what the tab review changed: pitch moved an octave or a semitone, or the length */
+  reviewed?: 'octave' | 'semitone' | 'length';
 }
 
 export interface TabOptions {

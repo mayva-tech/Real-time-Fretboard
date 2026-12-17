@@ -4,6 +4,7 @@ import type { PitchAlgorithm } from '../audio/PitchDetector';
 import { rangeFor } from '../audio/InstrumentRange';
 import { trackerFor, type ProfileId, type TrackerParams } from '../audio/DetectionProfiles';
 import { PositionService } from '../guitar/PositionService';
+import { DEFAULT_HAND_SPAN, type HandSpan } from '../guitar/PositionTracker';
 import { PositionPreferences } from '../guitar/PositionPreferences';
 import type { PlayingStyle } from '../guitar/PositionEstimator';
 import { solveFingering } from '../guitar/ChordFingering';
@@ -33,6 +34,8 @@ export interface AnalyzeOptions {
   /** beam width for string/fret estimation (live default 8) */
   hypotheses?: number;
   style?: PlayingStyle;
+  /** playable-hand limit for the string/fret choice (undefined = DEFAULT_HAND_SPAN, null = off) */
+  handSpan?: HandSpan | null;
   /** progress 0..1 */
   onProgress?: (p: number) => void;
   /** awaited every ~0.5 s of audio so a long file does not freeze the page */
@@ -189,7 +192,7 @@ export async function analyzeRecording(signal: Float32Array, o: AnalyzeOptions):
   }
 
   const positions = new PositionService(new PositionPreferences());
-  positions.configure('beam', o.hypotheses ?? 16);
+  positions.configure('beam', o.hypotheses ?? 16, o.handSpan === undefined ? DEFAULT_HAND_SPAN : o.handSpan);
   const ctx = { tuning: o.tuning, fretCount: o.fretCount, capo: o.capo, range: null, style: o.style ?? 'balanced' } as const;
   const placed = new Map<number, { string: number; fret: number; score: number }>();
   const notes: AnalyzedNote[] = [];

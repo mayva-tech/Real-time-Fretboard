@@ -313,6 +313,10 @@ try {
   const undone = await page.$eval('[data-testid=tab-table] tbody tr:nth-child(3)', (r) => r.children[2].textContent);
   check('Analysis: fretboard follows the playback position; corrections can be undone', synced.includes('64') && edited.includes('edited') && undone === before,
     `markers at E4: ${synced.join(',')} · ${before} → ${edited} → undo ${undone}`);
+  const playText = await page.textContent('[data-testid=tab-playability]');
+  const flaggedRows = await page.$$eval('[data-testid=tab-table] tbody tr[data-reach=out]', (r) => r.length);
+  const reported = /^(\d+) note/.exec((await page.$eval('[data-testid=tab-playability]', (e) => e.querySelector('[data-testid=tab-out-of-reach]')?.textContent ?? '')) || '')?.[1];
+  check('Analysis: tab playability (hand span) is reported and matches the flagged rows', playText.includes('Playable') ? flaggedRows === 0 : Number(reported) === flaggedRows, `${playText.slice(0, 90)} · flagged rows ${flaggedRows}`);
   const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), page.click('[data-testid=export-musicxml]')]);
   const xmlPath = join(tmp, 'out.musicxml');
   await dl.saveAs(xmlPath);
@@ -324,6 +328,26 @@ try {
   const atime = await page.textContent('[data-testid=analysis-time]');
   await page.click('[data-testid=analysis-play]');
   check('Analysis playback runs', !atime.startsWith('0:00.0'), atime);
+  // Tab playback and review (2026-12-17): hear the generated tab alone or with the recording, then review it
+  await page.click('[data-testid=analysis-listen] button:has-text("Tab")');
+  await page.waitForSelector('[data-testid=tab-audio]', { state: 'attached', timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector('[data-testid=tab-audio]')?.readyState >= 1, null, { timeout: 5000 });
+  await page.click('[data-testid=analysis-play]');
+  await page.waitForTimeout(900);
+  const tabT = await page.$eval('[data-testid=tab-audio]', (e) => e.currentTime);
+  await page.click('[data-testid=analysis-play]');
+  await page.click('[data-testid=analysis-listen] button:has-text("Both")');
+  await page.click('[data-testid=analysis-play]');
+  await page.waitForTimeout(900);
+  const both = await page.$$eval('audio', (els) => els.map((e) => ({ t: e.currentTime, paused: e.paused })));
+  await page.click('[data-testid=analysis-play]');
+  check('Analysis: the generated tab plays alone and together with the recording', tabT > 0.3 && both.length === 2 && both.every((x) => x.t > 0.3) && Math.abs(both[0].t - both[1].t) < 0.25,
+    `tab alone ${tabT.toFixed(2)} s · both ${both.map((x) => x.t.toFixed(2)).join(' / ')} s`);
+  await page.click('[data-testid=tab-review-run]');
+  await page.waitForSelector('[data-testid=tab-review-result]', { timeout: 20000 });
+  const rev = await page.textContent('[data-testid=tab-review-result]');
+  const afterNotes = await page.$$eval('[data-testid=tab-table] tbody tr', (rows) => rows.map((r) => r.children[1].textContent));
+  check('Analysis: tab review compares with the recording and keeps the correct notes', /pass/.test(rev) && ['E2', 'A2', 'E4', 'E5', 'A3'].every((n) => afterNotes.includes(n)), `${rev.slice(0, 140)} · ${afterNotes.join(' ')}`);
   await page.screenshot({ path: join(tmp, 'analysis.png'), fullPage: true });
   await page.click('[data-testid=nav-live]');
 

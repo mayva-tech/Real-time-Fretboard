@@ -1,3 +1,4 @@
+import { handSpanFor, type HandSpan, type HandSpanStrictness } from '../guitar/PositionTracker';
 import { createStore, useStore } from './createStore';
 import type { PitchAlgorithm } from '../audio/PitchDetector';
 import type { DetectionMode } from '../audio/AudioProcessor';
@@ -84,6 +85,12 @@ export interface Settings {
   positionEngine: 'beam' | 'greedy';
   /** fingering paths kept by the beam tracker */
   positionHypotheses: number;
+  /** keep generated tab within a playable hand span (open strings exempt) */
+  handSpanLimit: boolean;
+  /** widest fret stretch allowed between nearby fretted notes */
+  handSpanFrets: number;
+  /** how long a group of notes is assumed to stay in one hand position */
+  handSpanStrictness: HandSpanStrictness;
   /** manually locked playing region (frets), or null to follow the estimate */
   regionLock: [number, number] | null;
   /** EXPERIMENTAL: use the string-timbre calibration as extra evidence */
@@ -210,6 +217,9 @@ export const DEFAULT_SETTINGS: Settings = {
   playingStyle: 'balanced',
   positionEngine: 'beam',
   positionHypotheses: 8,
+  handSpanLimit: true,
+  handSpanFrets: 4,
+  handSpanStrictness: 'normal',
   regionLock: null,
   timbreEvidence: false,
   showAlternatives: true,
@@ -273,6 +283,11 @@ function loadSettings(): Settings {
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+/** The playable hand-span rule chosen in settings (null = off). */
+export function settingsHandSpan(s: Settings): HandSpan | null {
+  return handSpanFor(s.handSpanLimit, s.handSpanFrets, s.handSpanStrictness);
+}
+
 export const settingsStore = createStore<Settings>(loadSettings(), (s) => {
   if (typeof localStorage === 'undefined') return;
   if (saveTimer) clearTimeout(saveTimer);
