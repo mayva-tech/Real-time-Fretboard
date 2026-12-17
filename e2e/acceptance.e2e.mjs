@@ -180,6 +180,20 @@ try {
   check('Measured detection latency (test tone → UI) below 100 ms', lat.every((x) => x !== null && x < 100), lat.map((x) => `${x?.toFixed(0)} ms`).join(', '));
   await page.click('[data-testid=stop-sim]');
 
+  // Live tab playback: the number being played glows (2026-12-17)
+  const savedTab = await page.evaluate(() => { const l = window.fretboardLive.liveStore.get(); const t = l.tab; window.fretboardLive.liveStore.set({ tab: [
+    { id: 9001, midi: 45, string: 0, fret: 5, start: 0, duration: 0.4, confirmed: false },
+    { id: 9002, midi: 52, string: 1, fret: 7, start: 0.6, duration: 0.4, confirmed: false },
+    { id: 9003, midi: 57, string: 2, fret: 7, start: 1.2, duration: 0.4, confirmed: false }] }); return t; });
+  await page.click('[data-testid=tab-playback]');
+  await page.waitForTimeout(800);
+  const liveGlow = await page.$$eval('[data-testid=tab-ascii] [data-playing]', (els) => els.map((e) => `${e.dataset.tabNote}:${e.textContent}`));
+  await page.waitForTimeout(1500);
+  const liveGlowAfter = await page.$$eval('[data-testid=tab-ascii] [data-playing]', (els) => els.filter((e) => e.dataset.tabNote.startsWith('900')).length); // detected notes (live) may glow
+  check('Live tab: the number being played back glows, then stops', liveGlow.join() === '9002:7' && liveGlowAfter === 0, `during: ${liveGlow.join(' ')} · after: ${liveGlowAfter}`);
+  await page.click('[data-testid=stop-sim]').catch(() => undefined);
+  await page.evaluate((t) => window.fretboardLive.liveStore.set({ tab: t }), savedTab);
+
   // Rendering performance (Phase 5): a fast run of 48 notes in simulation; fretboard render+commit time and frame pacing
   await page.click('[data-testid=start-sim]');
   await page.waitForTimeout(400);
@@ -343,6 +357,13 @@ try {
   await page.click('[data-testid=analysis-play]');
   check('Analysis: the generated tab plays alone and together with the recording', tabT > 0.3 && both.length === 2 && both.every((x) => x.t > 0.3) && Math.abs(both[0].t - both[1].t) < 0.25,
     `tab alone ${tabT.toFixed(2)} s · both ${both.map((x) => x.t.toFixed(2)).join(' / ')} s`);
+  await page.click('[data-testid=tab-table] tbody tr:nth-child(2)'); // A2: jump there
+  await page.click('[data-testid=tab-play]');
+  await page.waitForTimeout(400);
+  const glow = await page.$$eval('[data-testid=analysis-tab] [data-playing]', (els) => els.map((e) => e.textContent));
+  const tabBtn = await page.textContent('[data-testid=tab-play]');
+  await page.click('[data-testid=tab-play]');
+  check('Analysis: Play tab plays the generated tab and the number being played glows', glow.length === 1 && /^\d+/.test(glow[0]) && /Pause/.test(tabBtn), `glowing: ${glow.join(' ')} · button: ${tabBtn}`);
   await page.click('[data-testid=tab-review-run]');
   await page.waitForSelector('[data-testid=tab-review-result]', { timeout: 20000 });
   const rev = await page.textContent('[data-testid=tab-review-result]');

@@ -135,6 +135,13 @@ Request: in Recording Analysis, play the generated tab, play it together with th
   - With a simulated band (bass on every beat, held chord, noise hits): 53% fixed, 30% of extra notes removed, 2 of 768 correct notes harmed.
 - ⚠️ Heuristic. The "agreement" percentage shown is the review's own criterion (notes it would leave alone), not ground truth. A note masked by other instruments can be judged wrongly, and pitches missing from the tab are not added (in a band mix they would mostly be other instruments). Not yet checked on a real recording. The synth is a plucked-string model, not an amp/guitar simulation; bends and vibrato are played at the fretted pitch.
 
+### Glowing tab numbers and Play tab (user request, 2026-12-17)
+
+- ✅ The ASCII tab is laid out with each note's column (`layoutAsciiTab`; `toAsciiTab` gives the same text) and rendered by `components/AsciiTab.tsx`. The fret number being played glows yellow and is kept in view inside the tab box.
+- ✅ Recording Analysis: glows during playback (Recording, Tab or Both), from each note's start until it ends or the next note starts (`playingAt`); chord notes glow together. A **Play tab** button in the Tablature editor plays the generated tab from the playback position.
+- ✅ Live Fretboard: the number glows during *Play back* of the live tab, and while listening the notes sounding now glow.
+- Tests: unit (`tab-glow.test.ts`) and two browser checks (51/51).
+
 ## Phase 4 — Polyphonic chord intelligence ✅ (detector gain not achieved; documented)
 
 All numbers are in BENCHMARKS.md.

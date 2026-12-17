@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, FileAudio, Pause, Play, Printer, Redo2, Repeat, ScanSearch, Sparkles, Trash2, Undo2, Wand2 } from 'lucide-react';
 import { FretboardView } from '../components/FretboardView';
+import { AsciiTab } from '../components/AsciiTab';
 import { Badge, Button, Panel, Segmented, Select, Slider } from '../components/ui';
 import { analysisStore, canReview, editTab, loadRecording, openLiveTab, redoTab, renderTabAudio, runAnalysis, runHarmony, runTabReview, undoTab, useAnalysis } from '../analysis/analysisStore';
 import { settingsHandSpan, useSettings, type ActiveNote } from '../store/AppStore';
 import { tabPlayability } from '../guitar/Playability';
 import { positionsForMidi } from '../guitar/FretboardMapper';
-import { toAsciiTab, toJson, toMidiFile, toMusicXml, toPrintableHtml, type TabEvent } from '../guitar/TablatureGenerator';
+import { playingAt, toAsciiTab, toJson, toMidiFile, toMusicXml, toPrintableHtml, type TabEvent } from '../guitar/TablatureGenerator';
 import { download, printHtml } from '../utils/download';
 import { midiToNoteName } from '../utils/FrequencyUtils';
 import { CHORD_BY_ID } from '../theory/ChordEngine';
@@ -91,6 +92,19 @@ export function AnalysisPage() {
     if (playing) pauseAll(); else await playAll(time);
   };
   const changeListen = (v: 'recording' | 'tab' | 'both') => { pauseAll(); setListen(v); };
+  // "Play tab" in the tablature panel: switch to the tab alone and start as soon as its audio is ready
+  const pendingTabPlay = useRef(false);
+  const playTab = () => {
+    if (playing) { pauseAll(); return; }
+    setListen('tab');
+    listenRef.current = 'tab';
+    const st = analysisStore.get();
+    const el = tabAudio.current;
+    if (st.tabAudio?.tab === st.tab && el && el.readyState > 0) {
+      el.currentTime = time;
+      void el.play().then(() => setPlaying(true)).catch(() => undefined);
+    } else { pendingTabPlay.current = true; renderTabAudio(); }
+  };
   // a re-rendered tab (after an edit or a review) reloads its element: carry on from the same place
   const onTabLoaded = () => {
     const el = tabAudio.current;
@@ -98,6 +112,7 @@ export function AnalysisPage() {
     el.currentTime = time;
     el.playbackRate = rate;
     el.volume = tabVol;
+    if (pendingTabPlay.current) { pendingTabPlay.current = false; void el.play().then(() => setPlaying(true)).catch(() => undefined); return; }
     if (playing && listen !== 'recording') void el.play().catch(() => undefined);
   };
   const shownDuration = a.duration || a.tab.reduce((m, n) => Math.max(m, n.start + n.duration), 0);
@@ -168,7 +183,7 @@ export function AnalysisPage() {
         <FretboardView testId="analysis-fretboard" hideLive extraActive={sounding} modeOverride="smart" toolbar={false} />
       )}
 
-      {notes.length > 0 && <TabEditor time={time} selected={selected} onSelect={(id) => { setSelected(id); const n = notes.find((x) => x.id === id); if (n && a.url) seek(n.start); }} />}
+      {notes.length > 0 && <TabEditor time={time} playing={playing} tabPlaying={playing && listen === 'tab'} onPlayTab={playTab} selected={selected} onSelect={(id) => { setSelected(id); const n = notes.find((x) => x.id === id); if (n && a.url) seek(n.start); }} />}
     </div>
   );
 }
@@ -301,7 +316,7 @@ function ReviewBar() {
   );
 }
 
-function TabEditor({ time, selected, onSelect }: { time: number; selected: number | null; onSelect: (id: number) => void }) {
+function TabEditor({ time, playing, tabPlaying, onPlayTab, selected, onSelect }: { time: number; playing: boolean; tabPlaying: boolean; onPlayTab: () => void; selected: number | null; onSelect: (id: number) => void }) {
   const tab = useAnalysis((x) => x.tab);
   const tempo = useAnalysis((x) => x.tempo);
   const canUndo = useAnalysis((x) => x.canUndo);
@@ -311,6 +326,7 @@ function TabEditor({ time, selected, onSelect }: { time: number; selected: numbe
   const listening = useLive((l) => l.listening);
   const ascii = useMemo(() => toAsciiTab(tab, s.tuning, { tempo }), [tab, s.tuning, tempo]);
   const current = useMemo(() => { let c: TabEvent | null = null; for (const n of tab) if (n.start <= time) c = n; return c; }, [tab, time]);
+  const glowing = useMemo(() => (playing ? playingAt(tab, time) : new Set<number>()), [playing, tab, time]);
   const list = useRef<HTMLDivElement>(null);
   // autoscroll the note table to the note being played
   useEffect(() => {
@@ -335,6 +351,7 @@ function TabEditor({ time, selected, onSelect }: { time: number; selected: numbe
   return (
     <Panel title="Tablature editor" testId="tab-editor" right={<Badge tone={estimated ? 'amber' : 'blue'}>{estimated ? 'estimated positions' : 'confirmed / edited'}</Badge>}>
       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+        <Button testId="tab-play" variant={tabPlaying ? 'default' : 'primary'} className="!py-1" onClick={onPlayTab} title="Play the generated tab (from the playback position)">{tabPlaying ? <><Pause size={12} /> Pause tab</> : <><Play size={12} /> Play tab</>}</Button>
         <Button testId="tab-undo" className="!py-1" disabled={!canUndo} onClick={undoTab} title="Undo (Ctrl+Z)"><Undo2 size={12} /> Undo</Button>
         <Button testId="tab-redo" className="!py-1" disabled={!canRedo} onClick={redoTab} title="Redo (Ctrl+Y)"><Redo2 size={12} /> Redo</Button>
         <label className="flex items-center gap-1">Tempo <input aria-label="Tab tempo" type="number" min={30} max={260} value={tempo} onChange={(e) => analysisStore.set({ tempo: +e.target.value || 90 })} className="w-14 rounded bg-ink-900 px-1 py-0.5" /> BPM</label>
@@ -346,7 +363,7 @@ function TabEditor({ time, selected, onSelect }: { time: number; selected: numbe
           <Button className="!py-1" onClick={() => printHtml(toPrintableHtml(ascii, base, `${tab.length} notes · ${tempo} BPM · ${estimated ? 'string/fret positions estimated from audio' : 'positions confirmed or edited'}`))}><Printer size={12} />Print</Button>
         </span>
       </div>
-      <pre className="scrollbar-thin max-h-56 overflow-auto rounded-lg bg-ink-950 p-3 font-mono text-[11px] leading-[1.35] text-zinc-300 ring-1 ring-white/5" data-testid="analysis-tab">{ascii}</pre>
+      <AsciiTab tab={tab} tuning={s.tuning} tempo={tempo} playing={glowing} testId="analysis-tab" className="max-h-56" />
       {play && tab.length > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs" data-testid="tab-playability">
           {play.outOfReach.size === 0 && play.stretches === 0
