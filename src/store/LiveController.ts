@@ -17,7 +17,7 @@ import { TechniqueDetector } from '../guitar/TechniqueDetector';
 import { patternPositions } from '../guitar/FretboardModel';
 import { positionsForMidi } from '../guitar/FretboardMapper';
 import { midiToNoteName, midiToFreq } from '../utils/FrequencyUtils';
-import { liveStore, settingsStore, EMPTY_DIAG, type ActiveNote, type DetectionInfo, type Settings, type Source, type HistoryItem } from './AppStore';
+import { liveStore, settingsStore, settingsHandSpan, EMPTY_DIAG, type ActiveNote, type DetectionInfo, type Settings, type Source, type HistoryItem } from './AppStore';
 import { OverlayBridge } from './OverlayBridge';
 import {
   acceptsNote, describeInputState, looksLikeUsbInterface, transition,
@@ -90,7 +90,7 @@ class Controller {
   constructor() {
     this.unsubscribeSettings = settingsStore.subscribe(() => this.onSettings());
     const s0 = settingsStore.get();
-    this.positions.configure(s0.positionEngine, s0.positionHypotheses);
+    this.positions.configure(s0.positionEngine, s0.positionHypotheses, settingsHandSpan(s0));
     this.positions.region.confirmNotes = Math.max(1, Math.round(s0.focusNotes));
     liveStore.set({ learnedCorrections: this.positions.prefs.size, timbreSamples: this.timbre.samples.length });
     if (typeof window !== 'undefined') {
@@ -338,7 +338,7 @@ class Controller {
     const s = settingsStore.get();
     const p = this.prevSettings;
     this.prevSettings = s;
-    if (s.positionEngine !== p.positionEngine || s.positionHypotheses !== p.positionHypotheses) this.positions.configure(s.positionEngine, s.positionHypotheses);
+    if (s.positionEngine !== p.positionEngine || s.positionHypotheses !== p.positionHypotheses || s.handSpanLimit !== p.handSpanLimit || s.handSpanFrets !== p.handSpanFrets || s.handSpanStrictness !== p.handSpanStrictness) this.positions.configure(s.positionEngine, s.positionHypotheses, settingsHandSpan(s));
     if (s.regionLock !== p.regionLock) this.updateRegion(s, false);
     if (s.focusNotes !== p.focusNotes) this.positions.region.confirmNotes = Math.max(1, Math.round(s.focusNotes));
     if (s.bridgeUrl !== p.bridgeUrl && typeof window !== 'undefined') this.overlay.setBridge(s.bridgeUrl || null);
@@ -752,7 +752,7 @@ class Controller {
 
   private resetPositions(): void {
     const s = settingsStore.get();
-    this.positions.configure(s.positionEngine, s.positionHypotheses);
+    this.positions.configure(s.positionEngine, s.positionHypotheses, settingsHandSpan(s));
     this.positions.reset();
     liveStore.set({ region: null, learnedCorrections: this.positions.prefs.size });
   }

@@ -3,7 +3,8 @@ import { Download, FileAudio, Pause, Play, Printer, Redo2, Repeat, Sparkles, Tra
 import { FretboardView } from '../components/FretboardView';
 import { Badge, Button, Panel, Segmented, Select, Slider } from '../components/ui';
 import { analysisStore, editTab, loadRecording, openLiveTab, redoTab, runAnalysis, runHarmony, undoTab, useAnalysis } from '../analysis/analysisStore';
-import { useSettings, type ActiveNote } from '../store/AppStore';
+import { settingsHandSpan, useSettings, type ActiveNote } from '../store/AppStore';
+import { tabPlayability } from '../guitar/Playability';
 import { positionsForMidi } from '../guitar/FretboardMapper';
 import { toAsciiTab, toJson, toMidiFile, toMusicXml, toPrintableHtml, type TabEvent } from '../guitar/TablatureGenerator';
 import { download, printHtml } from '../utils/download';
@@ -256,6 +257,8 @@ function TabEditor({ time, selected, onSelect }: { time: number; selected: numbe
   const base = (name ?? 'transcription').replace(/\.[^.]+$/, '');
   const estimated = tab.some((t) => !t.confirmed && !t.edited);
   const sel = tab.find((t) => t.id === selected) ?? null;
+  const span = settingsHandSpan(s);
+  const play = useMemo(() => (span ? tabPlayability(tab, span, s.capo) : null), [tab, span?.maxStretch, span?.shiftSec, s.capo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <Panel title="Tablature editor" testId="tab-editor" right={<Badge tone={estimated ? 'amber' : 'blue'}>{estimated ? 'estimated positions' : 'confirmed / edited'}</Badge>}>
@@ -272,6 +275,19 @@ function TabEditor({ time, selected, onSelect }: { time: number; selected: numbe
         </span>
       </div>
       <pre className="scrollbar-thin max-h-56 overflow-auto rounded-lg bg-ink-950 p-3 font-mono text-[11px] leading-[1.35] text-zinc-300 ring-1 ring-white/5" data-testid="analysis-tab">{ascii}</pre>
+      {play && tab.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs" data-testid="tab-playability">
+          {play.outOfReach.size === 0 && play.stretches === 0
+            ? <span className="text-emerald-300">Playable: nearby fretted notes stay within a {span!.maxStretch}-fret hand span (open strings exempt).</span>
+            : <>
+              <span className="text-amber-300" data-testid="tab-out-of-reach">
+                {play.outOfReach.size} note{play.outOfReach.size === 1 ? '' : 's'} out of reach of the hand position{play.stretches ? ` · ${play.stretches} stretch${play.stretches === 1 ? '' : 'es'} over ${span!.maxStretch} frets` : ''}
+              </span>
+              <span className="text-zinc-500">Out-of-reach notes (amber in the table) have no fingering near their neighbours, so they are often wrong notes from other instruments or octave errors.</span>
+              {play.outOfReach.size > 0 && <Button testId="tab-remove-out-of-reach" className="!py-0.5" variant="ghost" onClick={() => editTab({ kind: 'replace', events: tab.filter((t) => !play.outOfReach.has(t.id)) })}><Trash2 size={12} /> Remove out-of-reach notes</Button>}
+            </>}
+        </div>
+      )}
       {sel && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-zinc-400" data-testid="tab-correct">
           {midiToNoteName(sel.midi)} at {sel.start.toFixed(2)} s — move to:
@@ -294,7 +310,8 @@ function TabEditor({ time, selected, onSelect }: { time: number; selected: numbe
           <tbody>
             {tab.map((n) => (
               <tr key={n.id} data-note={n.id} onClick={() => onSelect(n.id)}
-                className={`cursor-pointer border-t border-white/5 ${n.id === selected ? 'bg-sky-500/20' : current?.id === n.id ? 'bg-emerald-500/15' : 'hover:bg-white/5'}`}>
+                data-reach={play?.outOfReach.has(n.id) ? 'out' : undefined}
+                className={`cursor-pointer border-t border-white/5 ${n.id === selected ? 'bg-sky-500/20' : current?.id === n.id ? 'bg-emerald-500/15' : play?.outOfReach.has(n.id) ? 'bg-amber-500/10 text-amber-200 hover:bg-amber-500/20' : 'hover:bg-white/5'}`}>
                 <td className="px-2 py-0.5">{n.start.toFixed(2)}</td>
                 <td>{midiToNoteName(n.midi)}</td>
                 <td>{s.tuning.length - n.string}/{n.fret}</td>

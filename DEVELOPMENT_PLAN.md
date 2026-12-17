@@ -110,6 +110,20 @@ Limitations:
 
   The same melody can be played in several positions with identical pitches, so a live (causal) guess cannot know which one before later notes arrive. The tab, which can use later notes, does better (79% vs 66% hand-written). Real gains here need extra information: one correction, a region lock, the camera, timbre, or a MIDI pickup.
 
+### Playable hand span (user request, 2026-12-17)
+
+Request: generated tab must stay within frets a normal hand can reach, unless the note is an open string.
+
+- ✅ **Hand-span cost in the beam tracker** (`HandSpan`, `handSpanCost` in `PositionTracker.ts`). Fretted notes played within `shiftSec` of each other (default 0.6 s) must lie within `maxStretch` frets (default 4). Each fret beyond that costs 20 per note pair, so an in-span fingering wins whenever one exists. Open strings (and frets at or below the capo) are exempt; so is a legato note on the same string as the previous one (a slide). It is a strong cost, not a hard rule: if a phrase truly has no in-span fingering, a jump is still written rather than the note dropped.
+- ✅ **Settings → Position estimation → Playable hand span**: on by default; normal 0.6 s, strict 1 s, fast runs only 0.35 s, or off; max stretch 3–6 frets. Applies to the live tab and to Recording Analysis (beam engine; the V1 greedy fallback is unchanged).
+- ✅ **Playability check on the analysed tab** (`guitar/Playability.ts`, Tablature editor). It reports notes that are out of reach of their neighbours and highlights them in the note table; one button removes them (one undo step). In a simulated solo with band bleed, most leftover stretches involve a wrong note (a pitch from another instrument or an octave error) that has no in-span fingering at all; the check flags them for review rather than deleting silently.
+- **Measured** (beam 8 unless noted; see BENCHMARKS.md):
+  - Final-tab stretches (0.6 s / 4 frets): hand-written 8 → 4, generated 8 → 0.
+  - Tab accuracy: hand-written 79.4% → 80.9%, generated 52.9% → 49.4%. The generated phrases shift position quickly by construction (their reference tabs contain 67 such stretches, the hand-written ones 9), so forbidding stretches costs accuracy there.
+  - Simulated moderate-tempo solo with bleed (beam 16, 1 964 notes, 20% wrong): stretch pairs 111 → 66; after removing the flagged out-of-reach notes, 9. No notes are flagged on the clean corpora.
+  - With a locked region the live display moves 91.4% → 91.0% (hand-written) and 84.6% → 84.2% (generated).
+- ⚠️ Not yet checked on a real recording; the bleed scenario is simulated. Real fast position shifts (more than 4 frets inside 0.6 s, not by a slide) will be re-fingered into one position; choose "fast runs only" or turn the limit off for such playing.
+
 ## Phase 4 — Polyphonic chord intelligence ✅ (detector gain not achieved; documented)
 
 All numbers are in BENCHMARKS.md.

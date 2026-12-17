@@ -1,5 +1,5 @@
 import { createStore, useStore } from '../store/createStore';
-import { settingsStore, liveStore } from '../store/AppStore';
+import { settingsStore, liveStore, settingsHandSpan } from '../store/AppStore';
 import { analyzeRecording, toTabEvents, type AnalysisResult } from './OfflineAnalyzer';
 import { estimateChords } from '../backing/ChordEstimator';
 import type { TimelineChord } from '../backing/ChordTimeline';
@@ -84,7 +84,7 @@ export async function runAnalysis(): Promise<void> {
     const result = await analyzeRecording(signal, {
       sampleRate: SR, tuning: s.tuning, fretCount: s.fretCount, capo: s.capo, a4: s.a4, mode,
       profile: s.detectionProfile, customTracker: s.customTracker, algorithm: s.algorithm, bufferSize: s.bufferSize,
-      gateDb: s.gateDb, clarityThreshold: s.clarityThreshold, style: s.playingStyle,
+      gateDb: s.gateDb, clarityThreshold: s.clarityThreshold, style: s.playingStyle, handSpan: settingsHandSpan(s),
       onProgress: (p) => analysisStore.set({ progress: p }),
       yieldEvery: () => new Promise((r) => setTimeout(r, 0)),
     });

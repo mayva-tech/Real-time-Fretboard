@@ -231,6 +231,32 @@ The setup is beam 8 with the playing region locked, scored on the live (online) 
 
 The no-hint and first-note-corrected rows are unchanged, because they use the default weights. A span cost and a further weight sweep did not improve the no-hint live display. See DEVELOPMENT_PLAN.md for the reasons.
 
+### Playable hand span (2026-12-17)
+
+Rule: fretted notes within 0.6 s of each other at most 4 frets apart (open strings and same-string slides exempt). "Stretches" = note pairs in the final tab that break it. Beam 8, no hints, unless noted.
+
+| Corpus | Engine | Live | Tab | Stretches |
+|---|---|---|---|---|
+| Hand-written (267 notes) | V1 greedy | 65.5% | 65.5% | 31 |
+| | Beam, span off | 66.3% | 79.4% | 8 |
+| | Beam, span on (default) | 66.7% | 80.9% | 4 |
+| Generated (1 440 notes) | V1 greedy | 45.2% | 45.2% | 51 |
+| | Beam, span off | 46.5% | 52.9% | 8 |
+| | Beam, span on (default) | 46.6% | 49.4% | 0 |
+
+The reference tabs themselves contain 9 (hand-written) and 67 (generated) such pairs. The generated phrases shift position fast by construction, which is why the limit costs 3.5 points of tab accuracy there.
+
+With the region locked (live display): hand-written 91.4% → 91.0%, generated 84.6% → 84.2%.
+
+Simulated moderate-tempo solo with band bleed (both corpora replayed at 0.25–0.7 s per note, 8% octave errors, 15% extra notes from 40–80 MIDI; 1 964 notes; beam 16):
+
+| | Stretch pairs | After removing flagged out-of-reach notes |
+|---|---|---|
+| Span off | 111 | 11 |
+| Span on (default) | 66 | 9 |
+
+About 60% of the flagged notes are injected wrong notes; the rest are real notes next to a wrong one. No notes are flagged on the clean corpora. Not measured on a real recording.
+
 ## Phase 4 — chord intelligence benchmark (§18–20)
 
 `npm run bench` → `bench-results/chord-intel-<label>.md` (`chord-intel.bench.test.ts`, voicings in `chordCorpus.ts`).

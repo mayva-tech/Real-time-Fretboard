@@ -313,6 +313,10 @@ try {
   const undone = await page.$eval('[data-testid=tab-table] tbody tr:nth-child(3)', (r) => r.children[2].textContent);
   check('Analysis: fretboard follows the playback position; corrections can be undone', synced.includes('64') && edited.includes('edited') && undone === before,
     `markers at E4: ${synced.join(',')} · ${before} → ${edited} → undo ${undone}`);
+  const playText = await page.textContent('[data-testid=tab-playability]');
+  const flaggedRows = await page.$$eval('[data-testid=tab-table] tbody tr[data-reach=out]', (r) => r.length);
+  const reported = /^(\d+) note/.exec((await page.$eval('[data-testid=tab-playability]', (e) => e.querySelector('[data-testid=tab-out-of-reach]')?.textContent ?? '')) || '')?.[1];
+  check('Analysis: tab playability (hand span) is reported and matches the flagged rows', playText.includes('Playable') ? flaggedRows === 0 : Number(reported) === flaggedRows, `${playText.slice(0, 90)} · flagged rows ${flaggedRows}`);
   const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), page.click('[data-testid=export-musicxml]')]);
   const xmlPath = join(tmp, 'out.musicxml');
   await dl.saveAs(xmlPath);

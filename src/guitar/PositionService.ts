@@ -1,6 +1,6 @@
 import type { Position } from './FretboardMapper';
 import { PositionEstimator, type EstimatorContext, type RankedPosition } from './PositionEstimator';
-import { PositionTracker, type TrackerContext } from './PositionTracker';
+import { PositionTracker, type HandSpan, type TrackerContext } from './PositionTracker';
 import { PositionPreferences } from './PositionPreferences';
 import { RegionTracker, type Region } from './PlayingRegion';
 
@@ -31,10 +31,11 @@ export class PositionService {
     this.prefs = prefs;
   }
 
-  configure(engine: 'beam' | 'greedy', hypotheses: number): void {
+  /** `handSpan`: playable-hand limit for the beam tracker (null = off, undefined = keep). */
+  configure(engine: 'beam' | 'greedy', hypotheses: number, handSpan?: HandSpan | null): void {
     if (engine !== this.engine) this.reset();
     this.engine = engine;
-    this.tracker.setParams({ width: Math.max(1, Math.min(32, Math.round(hypotheses))) });
+    this.tracker.setParams({ width: Math.max(1, Math.min(32, Math.round(hypotheses))), ...(handSpan !== undefined ? { handSpan } : {}) });
   }
 
   reset(): void {

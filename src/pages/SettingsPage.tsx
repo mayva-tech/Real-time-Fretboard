@@ -162,6 +162,14 @@ export function SettingsPage() {
               <Slider ariaLabel="Fingering paths kept" testId="position-hypotheses" value={s.positionHypotheses} min={1} max={32} step={1} onChange={(v) => setSettings({ positionHypotheses: v })} />
             </Field>
           )}
+          <Field label="Playable hand span" hint={s.handSpanLimit ? `${s.handSpanFrets} frets` : 'off'}>
+            <div className="flex flex-wrap items-center gap-2">
+              <Select ariaLabel="Hand span limit" testId="hand-span" value={s.handSpanLimit ? s.handSpanStrictness : 'off'} onChange={(v) => setSettings(v === 'off' ? { handSpanLimit: false } : { handSpanLimit: true, handSpanStrictness: v })} options={[
+                { value: 'normal', label: 'On — normal (notes within 0.6 s)' }, { value: 'strict', label: 'On — strict (within 1 s)' }, { value: 'fast', label: 'On — fast runs only (0.35 s)' }, { value: 'off', label: 'Off' }]} />
+              {s.handSpanLimit && <div className="w-40"><Slider ariaLabel="Maximum fret stretch" testId="hand-span-frets" value={s.handSpanFrets} min={3} max={6} step={1} onChange={(v) => setSettings({ handSpanFrets: v })} /></div>}
+            </div>
+          </Field>
+          <p className="text-[11px] text-zinc-500">Hand span: generated tab keeps fretted notes played close together within this many frets, so it can be fingered without impossible stretches; open strings are exempt and a slide on one string may travel. A real jump is still allowed when no in-span fingering exists. Applies to the beam engine (live tab and recording analysis).</p>
           <p className="text-[11px] text-zinc-500">Positions are estimates from pitch and phrase continuity. With several paths kept, later notes can revise the tablature of earlier ones; the live display is never moved backwards.</p>
           <div className="flex items-center gap-2 text-xs text-zinc-400">
             <span data-testid="learned-count">Learned corrections: {learned}</span>
