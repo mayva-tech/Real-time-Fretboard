@@ -142,6 +142,12 @@ Request: in Recording Analysis, play the generated tab, play it together with th
 - ✅ Live Fretboard: the number glows during *Play back* of the live tab, and while listening the notes sounding now glow.
 - Tests: unit (`tab-glow.test.ts`) and two browser checks (51/51).
 
+### Hard-to-press frets on the thick strings (user request, 2026-12-17)
+
+- ✅ The tab does not use frets above 17 on the lowest string or above 19 on the next two (standard tuning: low E, A, D); such a note goes to a thinner string. Shared helper `tabPositions` / `comfortFrets` in `FretboardMapper.ts`, used by the beam tracker, the V1 greedy estimator, chord shapes (`solveFingering`), the tab review and the live fallback. A pitch is never dropped: if no other position exists, the high one is kept.
+- ✅ Settings → Position estimation → *Hard-to-press frets on thick strings*: Avoid (default) / Allow, both limits adjustable. Fretboard highlighting (all positions of a pitch) and the manual "move to" choices are not limited.
+- Tests: unit (tracker, chord solver, defaults). Position benchmark numbers are unchanged (the corpora never use those frets).
+
 ## Phase 4 — Polyphonic chord intelligence ✅ (detector gain not achieved; documented)
 
 All numbers are in BENCHMARKS.md.

@@ -21,6 +21,8 @@ export interface FingeringOptions {
   /** previous hand centre (fret), if known */
   hand?: number | null;
   max?: number;
+  /** highest comfortable fret per string (see comfortFrets) */
+  maxFrets?: number[] | null;
 }
 
 export interface Fingering {
@@ -63,7 +65,9 @@ export function solveFingering(midisIn: number[], o: FingeringOptions): Fingerin
       const f = m - o.tuning[s];
       if (f >= o.capo && f <= o.fretCount) out.push(s);
     }
-    return out;
+    // prefer comfortable frets on the thick strings; keep the rest only if nothing else fits
+    const ok = o.maxFrets ? out.filter((s) => m - o.tuning[s] <= (o.maxFrets![s] ?? Infinity)) : out;
+    return ok.length ? ok : out;
   });
   const missing = midis.filter((_, i) => !options[i].length);
   if (missing.length) return { fingerings: [], ambiguous: true, reason: 'a pitch is outside the neck', bassMidi };

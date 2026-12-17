@@ -15,9 +15,9 @@ import { solveFingering } from '../guitar/ChordFingering';
 import type { EstimatorContext } from '../guitar/PositionEstimator';
 import { TechniqueDetector } from '../guitar/TechniqueDetector';
 import { patternPositions } from '../guitar/FretboardModel';
-import { positionsForMidi } from '../guitar/FretboardMapper';
+import { tabPositions } from '../guitar/FretboardMapper';
 import { midiToNoteName, midiToFreq } from '../utils/FrequencyUtils';
-import { liveStore, settingsStore, settingsHandSpan, EMPTY_DIAG, type ActiveNote, type DetectionInfo, type Settings, type Source, type HistoryItem } from './AppStore';
+import { liveStore, settingsStore, settingsHandSpan, settingsMaxFrets, EMPTY_DIAG, type ActiveNote, type DetectionInfo, type Settings, type Source, type HistoryItem } from './AppStore';
 import { OverlayBridge } from './OverlayBridge';
 import {
   acceptsNote, describeInputState, looksLikeUsbInterface, transition,
@@ -571,7 +571,7 @@ class Controller {
       return;
     }
     const s = settingsStore.get();
-    const res = solveFingering(notes.map((n) => n.midi), { tuning: s.tuning, fretCount: s.fretCount, capo: s.capo, hand: this.positions.hand });
+    const res = solveFingering(notes.map((n) => n.midi), { tuning: s.tuning, fretCount: s.fretCount, capo: s.capo, hand: this.positions.hand, maxFrets: settingsMaxFrets(s) });
     const best = res.fingerings[0];
     if (!best) {
       liveStore.set({ chordShape: { shape: null, fingers: 0, barre: null, weight: 0, ambiguous: true, reason: res.reason ?? 'no playable fingering', alternatives: 0 } });
@@ -725,6 +725,7 @@ class Controller {
       // a locked region, the chosen playing range, or else the visible part of the neck when the view is narrowed
       range: s.regionLock ?? (s.positionMode === 'range' ? s.playRange : s.viewRange[0] > 0 || s.viewRange[1] < s.fretCount ? s.viewRange : null),
       style: s.playingStyle, pattern: s.showScale ? patternPositions(s) ?? undefined : undefined,
+      maxFrets: settingsMaxFrets(s),
     };
   }
 
@@ -840,7 +841,7 @@ class Controller {
       if (a.source === n.source && a.midi === n.midi && (n.source !== 'midi' || a.string === n.string)) this.noteOffById(a.id);
     }
     const l = liveStore.get();
-    const pos = n.string !== undefined ? { string: n.string, fret: n.fret! } : n.estimate ? { string: n.estimate.string, fret: n.estimate.fret } : positionsForMidi(n.midi, s)[0];
+    const pos = n.string !== undefined ? { string: n.string, fret: n.fret! } : n.estimate ? { string: n.estimate.string, fret: n.estimate.fret } : tabPositions(n.midi, { ...s, maxFrets: settingsMaxFrets(s) })[0];
     const heat = { ...l.heat };
     if (pos) heat[`${pos.string}:${pos.fret}`] = (heat[`${pos.string}:${pos.fret}`] ?? 0) + 1;
     const hist = [...l.pcHistogram];

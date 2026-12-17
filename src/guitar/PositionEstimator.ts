@@ -1,4 +1,4 @@
-import { positionsForMidi, inRange, type Position } from './FretboardMapper';
+import { tabPositions, inRange, type Position } from './FretboardMapper';
 
 export type PlayingStyle = 'balanced' | 'lead' | 'open-position' | 'low-frets';
 
@@ -10,6 +10,8 @@ export interface EstimatorContext {
   style: PlayingStyle;
   /** positions belonging to the currently selected scale pattern (optional) */
   pattern?: Set<string>;
+  /** highest comfortable fret per string (see comfortFrets); positions above it are not used when another exists */
+  maxFrets?: number[] | null;
 }
 
 export interface RankedPosition extends Position {
@@ -50,7 +52,7 @@ export class PositionEstimator {
   }
 
   rank(midi: number, ctx: EstimatorContext, time: number, legato = false): RankedPosition[] {
-    let cands = positionsForMidi(midi, { tuning: ctx.tuning, fretCount: ctx.fretCount, capo: ctx.capo });
+    let cands = tabPositions(midi, { tuning: ctx.tuning, fretCount: ctx.fretCount, capo: ctx.capo, maxFrets: ctx.maxFrets });
     if (ctx.range) {
       const inside = cands.filter((p) => inRange(p, ctx.range!, ctx.capo));
       if (inside.length) cands = inside;

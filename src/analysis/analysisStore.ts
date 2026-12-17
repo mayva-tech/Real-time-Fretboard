@@ -1,5 +1,5 @@
 import { createStore, useStore } from '../store/createStore';
-import { settingsStore, liveStore, settingsHandSpan } from '../store/AppStore';
+import { settingsStore, liveStore, settingsHandSpan, settingsMaxFrets } from '../store/AppStore';
 import { analyzeRecording, toTabEvents, type AnalysisResult } from './OfflineAnalyzer';
 import { estimateChords } from '../backing/ChordEstimator';
 import type { TimelineChord } from '../backing/ChordTimeline';
@@ -96,7 +96,7 @@ export async function runAnalysis(): Promise<void> {
     const result = await analyzeRecording(signal, {
       sampleRate: SR, tuning: s.tuning, fretCount: s.fretCount, capo: s.capo, a4: s.a4, mode,
       profile: s.detectionProfile, customTracker: s.customTracker, algorithm: s.algorithm, bufferSize: s.bufferSize,
-      gateDb: s.gateDb, clarityThreshold: s.clarityThreshold, style: s.playingStyle, handSpan: settingsHandSpan(s),
+      gateDb: s.gateDb, clarityThreshold: s.clarityThreshold, style: s.playingStyle, handSpan: settingsHandSpan(s), maxFrets: settingsMaxFrets(s),
       onProgress: (p) => analysisStore.set({ progress: p }),
       yieldEvery: () => new Promise((r) => setTimeout(r, 0)),
     });
@@ -159,7 +159,7 @@ export async function runTabReview(): Promise<void> {
   try {
     const s = settingsStore.get();
     pitchMap ??= await buildPitchMap(signal, SR, { a4: s.a4, onProgress: (p) => analysisStore.set({ reviewProgress: p }), yieldEvery: () => new Promise((r) => setTimeout(r, 0)) });
-    const r = reviewTab(pitchMap, analysisStore.get().tab, { tuning: s.tuning, fretCount: s.fretCount, capo: s.capo, span: settingsHandSpan(s) });
+    const r = reviewTab(pitchMap, analysisStore.get().tab, { tuning: s.tuning, fretCount: s.fretCount, capo: s.capo, span: settingsHandSpan(s), maxFrets: settingsMaxFrets(s) });
     if (r.passes.some((p) => p.pitch + p.octave + p.removed + p.length > 0)) editTab({ kind: 'replace', events: r.tab });
     analysisStore.set({ reviewing: false, reviewProgress: 1, review: { before: r.before, after: r.after, passes: r.passes } });
   } catch (e) {

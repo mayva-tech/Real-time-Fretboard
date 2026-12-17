@@ -1,3 +1,4 @@
+import { comfortFrets } from '../guitar/FretboardMapper';
 import { handSpanFor, type HandSpan, type HandSpanStrictness } from '../guitar/PositionTracker';
 import { createStore, useStore } from './createStore';
 import type { PitchAlgorithm } from '../audio/PitchDetector';
@@ -91,6 +92,11 @@ export interface Settings {
   handSpanFrets: number;
   /** how long a group of notes is assumed to stay in one hand position */
   handSpanStrictness: HandSpanStrictness;
+  /** keep the tab off hard-to-press high frets on the thick strings */
+  comfortLimit: boolean;
+  /** highest fret used on the lowest string / on the next two strings */
+  comfortLowFret: number;
+  comfortMidFret: number;
   /** manually locked playing region (frets), or null to follow the estimate */
   regionLock: [number, number] | null;
   /** EXPERIMENTAL: use the string-timbre calibration as extra evidence */
@@ -220,6 +226,9 @@ export const DEFAULT_SETTINGS: Settings = {
   handSpanLimit: true,
   handSpanFrets: 4,
   handSpanStrictness: 'normal',
+  comfortLimit: true,
+  comfortLowFret: 17,
+  comfortMidFret: 19,
   regionLock: null,
   timbreEvidence: false,
   showAlternatives: true,
@@ -283,6 +292,11 @@ function loadSettings(): Settings {
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+/** Highest comfortable fret per string from settings (null = no limit). */
+export function settingsMaxFrets(s: Settings): number[] | null {
+  return s.comfortLimit ? comfortFrets(s.tuning.length, s.fretCount, s.comfortLowFret, s.comfortMidFret) : null;
+}
+
 /** The playable hand-span rule chosen in settings (null = off). */
 export function settingsHandSpan(s: Settings): HandSpan | null {
   return handSpanFor(s.handSpanLimit, s.handSpanFrets, s.handSpanStrictness);

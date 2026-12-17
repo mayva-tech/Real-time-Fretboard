@@ -4,7 +4,9 @@ import { outOfReach, stretchPairs, tabPlayability } from '../guitar/Playability'
 import { HAND_WRITTEN, generatedPhrases } from '../benchmarks/positionCorpus';
 import { STANDARD } from '../guitar/TuningManager';
 import { scorePhrase, sumPosition } from '../benchmarks/positionBenchmark';
-import { DEFAULT_SETTINGS, settingsHandSpan } from '../store/AppStore';
+import { DEFAULT_SETTINGS, settingsHandSpan, settingsMaxFrets } from '../store/AppStore';
+import { comfortFrets, tabPositions } from '../guitar/FretboardMapper';
+import { solveFingering } from '../guitar/ChordFingering';
 
 const span = { maxStretch: 4, shiftSec: 0.6, penalty: 20 };
 const ctx = { tuning: STANDARD.strings, fretCount: 22, capo: 0, range: null, style: 'balanced' as const };
@@ -92,5 +94,28 @@ describe('tracker with the hand span', () => {
       flagged += outOfReach(t.bestPath().map((x) => ({ ...x, time: p.notes[x.index].time, legato: p.notes[x.index].legato })), DEFAULT_HAND_SPAN).size;
     }
     expect(flagged).toBe(0);
+  });
+});
+
+describe('hard-to-press frets on thick strings', () => {
+  const max = comfortFrets(6, 22, 17, 19);
+  it('defaults: low E up to 17, A and D up to 19, others to the last fret', () => {
+    expect(max).toEqual([17, 19, 19, 22, 22, 22]);
+    expect(settingsMaxFrets(DEFAULT_SETTINGS)).toEqual(max);
+    expect(settingsMaxFrets({ ...DEFAULT_SETTINGS, comfortLimit: false })).toBeNull();
+  });
+  it('the tracker never writes low E above 17 or A/D above 19 when another string can play the note', () => {
+    const t = new PositionTracker({ width: 8, window: 1e9 });
+    const c = { ...ctx, maxFrets: max };
+    // a phrase high on the neck: A3 B3 C4 D4 E4 F#4 G4 A4 as low as possible would sit on the low strings
+    const notes = [57, 59, 60, 62, 64, 66, 67, 69, 60, 62];
+    notes.forEach((m, i) => t.push(m, { ...c, range: [17, 22] }, i * 0.3));
+    for (const p of t.bestPath()) expect(p.fret).toBeLessThanOrEqual(max[p.string]);
+    expect(tabPositions(58, { tuning: STANDARD.strings, fretCount: 22, maxFrets: max }).map((p) => p.string)).not.toContain(0); // Bb3: not low E fret 18
+    expect(tabPositions(40, { tuning: STANDARD.strings, fretCount: 22, maxFrets: max })).toHaveLength(1); // never drops a pitch
+  });
+  it('chord shapes and the tab review follow the same limit', () => {
+    const f = solveFingering([59, 64], { tuning: STANDARD.strings, fretCount: 22, capo: 0, hand: 20, maxFrets: max });
+    for (const fg of f.fingerings) for (const p of fg.positions) expect(p.fret).toBeLessThanOrEqual(max[p.string]);
   });
 });

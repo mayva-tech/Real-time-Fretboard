@@ -1,5 +1,5 @@
 import { FFT } from '../utils/FFT';
-import { positionsForMidi } from '../guitar/FretboardMapper';
+import { tabPositions } from '../guitar/FretboardMapper';
 import type { TabEvent } from '../guitar/TablatureGenerator';
 import type { HandSpan } from '../guitar/PositionTracker';
 
@@ -156,6 +156,8 @@ export interface ReviewOptions {
   capo: number;
   span: HandSpan | null;
   maxPasses?: number;
+  /** highest comfortable fret per string (see comfortFrets) */
+  maxFrets?: number[] | null;
 }
 
 export type ReviewChange = 'octave' | 'semitone' | 'removed' | 'length';
@@ -194,7 +196,7 @@ export function agreement(map: PitchMap, tab: TabEvent[], o: ReviewOptions): num
 }
 
 function reposition(n: TabEvent, midi: number, tab: TabEvent[], o: ReviewOptions): { string: number; fret: number } | null {
-  const cands = positionsForMidi(midi, { tuning: o.tuning, fretCount: o.fretCount, capo: o.capo });
+  const cands = tabPositions(midi, { tuning: o.tuning, fretCount: o.fretCount, capo: o.capo, maxFrets: o.maxFrets });
   if (!cands.length) return null;
   const win = o.span?.shiftSec ?? 0.6, reach = o.span?.maxStretch ?? 4;
   const near = tab.filter((t) => t.id !== n.id && Math.abs(t.start - n.start) <= win && t.fret > o.capo);

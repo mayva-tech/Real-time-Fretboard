@@ -4,6 +4,7 @@ import type { PitchAlgorithm } from '../audio/PitchDetector';
 import { rangeFor } from '../audio/InstrumentRange';
 import { trackerFor, type ProfileId, type TrackerParams } from '../audio/DetectionProfiles';
 import { PositionService } from '../guitar/PositionService';
+import { comfortFrets } from '../guitar/FretboardMapper';
 import { DEFAULT_HAND_SPAN, type HandSpan } from '../guitar/PositionTracker';
 import { PositionPreferences } from '../guitar/PositionPreferences';
 import type { PlayingStyle } from '../guitar/PositionEstimator';
@@ -36,6 +37,8 @@ export interface AnalyzeOptions {
   style?: PlayingStyle;
   /** playable-hand limit for the string/fret choice (undefined = DEFAULT_HAND_SPAN, null = off) */
   handSpan?: HandSpan | null;
+  /** highest comfortable fret per string (see comfortFrets); undefined = default 17/19, null = off */
+  maxFrets?: number[] | null;
   /** progress 0..1 */
   onProgress?: (p: number) => void;
   /** awaited every ~0.5 s of audio so a long file does not freeze the page */
@@ -193,7 +196,8 @@ export async function analyzeRecording(signal: Float32Array, o: AnalyzeOptions):
 
   const positions = new PositionService(new PositionPreferences());
   positions.configure('beam', o.hypotheses ?? 16, o.handSpan === undefined ? DEFAULT_HAND_SPAN : o.handSpan);
-  const ctx = { tuning: o.tuning, fretCount: o.fretCount, capo: o.capo, range: null, style: o.style ?? 'balanced' } as const;
+  const maxFrets = o.maxFrets === undefined ? comfortFrets(o.tuning.length, o.fretCount, 17, 19) : o.maxFrets;
+  const ctx = { tuning: o.tuning, fretCount: o.fretCount, capo: o.capo, range: null, style: o.style ?? 'balanced', maxFrets } as const;
   const placed = new Map<number, { string: number; fret: number; score: number }>();
   const notes: AnalyzedNote[] = [];
   const chords: AnalyzedChord[] = [];
@@ -202,7 +206,7 @@ export async function analyzeRecording(signal: Float32Array, o: AnalyzeOptions):
     if (g.length >= 2) {
       const gid = ++groupId;
       const midis = g.map((n) => n.midi);
-      const fing = solveFingering(midis, { tuning: o.tuning, fretCount: o.fretCount, capo: o.capo, hand: positions.hand });
+      const fing = solveFingering(midis, { tuning: o.tuning, fretCount: o.fretCount, capo: o.capo, hand: positions.hand, maxFrets });
       const best = fing.fingerings[0];
       for (const n of g) {
         const p = best?.positions.find((q) => q.midi === n.midi);

@@ -13,6 +13,26 @@ export interface MapperOptions {
 }
 
 /**
+ * Highest fret that is comfortable to press on each string (index 0 = lowest string):
+ * high up the neck the thick strings are hard to fret. `low` applies to the lowest
+ * string, `mid` to the next two; the others go to the last fret.
+ */
+export function comfortFrets(stringCount: number, fretCount: number, low: number, mid: number): number[] {
+  return Array.from({ length: stringCount }, (_, s) => Math.min(fretCount, s === 0 ? low : s <= 2 ? mid : fretCount));
+}
+
+/**
+ * Positions the tab may use for a pitch: within `maxFrets` (per string) when that leaves
+ * at least one; otherwise every position (a pitch is never dropped).
+ */
+export function tabPositions(midi: number, o: MapperOptions & { maxFrets?: number[] | null }): Position[] {
+  const all = positionsForMidi(midi, o);
+  if (!o.maxFrets) return all;
+  const ok = all.filter((p) => p.fret <= (o.maxFrets![p.string] ?? Infinity));
+  return ok.length ? ok : all;
+}
+
+/**
  * Every (string, fret) that produces `midi`. Frets behind a capo are not
  * playable, so with a capo the lowest playable fret on each string is the capo fret.
  */
