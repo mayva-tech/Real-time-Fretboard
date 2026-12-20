@@ -8,7 +8,7 @@
  * (STUDIO_MODELS_DIR=<folder holding the downloaded models>) it also runs a REAL
  * separation and checks stems, playback and file cleanup.
  *
- * Env: CHROME_PATH, BACKEND_PYTHON (default backend/.venv/bin/python or python3), STUDIO_MODELS_DIR.
+ * Env: CHROME_PATH, BACKEND_PYTHON (default: the backend venv interpreter, else a working Python 3), PYTHON, STUDIO_MODELS_DIR.
  */
 import { spawn, execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readdirSync } from 'node:fs';
@@ -16,20 +16,22 @@ import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startMockBackend } from './mock-backend.mjs';
+import { backendPython, findChrome, findPython } from './platform.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright-core');
-const CHROME = process.env.CHROME_PATH ?? '/usr/bin/google-chrome';
+const CHROME = findChrome();
 const PORT = 4180;
 const ORIGIN = `http://localhost:${PORT}`;
 const MOCK = 8799, REAL = 8797, NOTHING = 8798;
 // a relative BACKEND_PYTHON is taken from the current directory (the backend is spawned inside backend/)
-const PY = process.env.BACKEND_PYTHON ? (process.env.BACKEND_PYTHON.includes('/') ? resolve(process.env.BACKEND_PYTHON) : process.env.BACKEND_PYTHON) : (existsSync(join(root, 'backend/.venv/bin/python')) ? join(root, 'backend/.venv/bin/python') : 'python3');
+const [PY, ...PY_ARGS] = process.env.BACKEND_PYTHON ? [/[\\/]/.test(process.env.BACKEND_PYTHON) ? resolve(process.env.BACKEND_PYTHON) : process.env.BACKEND_PYTHON] : backendPython(root);
 
 const tmp = mkdtempSync(join(tmpdir(), 'fbl-studio-'));
 const wav = join(tmp, 'song.wav');
-execFileSync('python3', [join(here, 'make-test-wav.py'), wav], { stdio: 'inherit' });
+const [py, ...pyArgs] = findPython();
+execFileSync(py, [...pyArgs, join(here, 'make-test-wav.py'), wav], { stdio: 'inherit' });
 
 const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`); };
@@ -141,7 +143,7 @@ try {
   const data = join(tmp, 'backend-data');
   const models = process.env.STUDIO_MODELS_DIR;
   if (models && existsSync(models)) cpSync(models, join(data, 'models'), { recursive: true });
-  backend = spawn(PY, ['-m', 'app'], { cwd: join(root, 'backend'), env: { ...process.env, FRETBOARD_PORT: String(REAL), FRETBOARD_DATA_DIR: data, FRETBOARD_ALLOWED_ORIGINS: ORIGIN }, stdio: ['ignore', 'pipe', 'pipe'] });
+  backend = spawn(PY, [...PY_ARGS, '-m', 'app'], { cwd: join(root, 'backend'), env: { ...process.env, FRETBOARD_PORT: String(REAL), FRETBOARD_DATA_DIR: data, FRETBOARD_ALLOWED_ORIGINS: ORIGIN }, stdio: ['ignore', 'pipe', 'pipe'] });
   let blog = '';
   backend.on('error', (e) => { blog += `spawn failed: ${e.message}`; });
   backend.stdout.on('data', (d) => { blog += d; });

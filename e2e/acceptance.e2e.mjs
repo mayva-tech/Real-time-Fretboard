@@ -5,25 +5,27 @@
  *
  *   npm run build && npm run test:e2e
  *
- * Env: CHROME_PATH (default /usr/bin/google-chrome), PLAYWRIGHT_MODULE (path to playwright).
+ * Env: CHROME_PATH (default: Chrome or Edge found per platform), PYTHON, PLAYWRIGHT_MODULE (path to playwright).
  */
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { findChrome, findPython } from './platform.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
 const pw = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright-core');
 const { chromium } = pw;
-const CHROME = process.env.CHROME_PATH ?? '/usr/bin/google-chrome';
+const CHROME = findChrome();
 const PORT = 4179;
 const URL = `http://localhost:${PORT}/`;
 
 const tmp = mkdtempSync(join(tmpdir(), 'fbl-'));
 const wav = join(tmp, 'guitar.wav');
-execFileSync('python3', [join(here, 'make-test-wav.py'), wav], { stdio: 'inherit' });
+const [py, ...pyArgs] = findPython();
+execFileSync(py, [...pyArgs, join(here, 'make-test-wav.py'), wav], { stdio: 'inherit' });
 
 const server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'preview', '--port', String(PORT), '--strictPort', '--bypass-lock'], { cwd: root, stdio: 'ignore' });
 for (let i = 0; i < 50; i++) {
