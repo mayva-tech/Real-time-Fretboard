@@ -1,5 +1,6 @@
 from fastapi.testclient import TestClient
 
+from app.config import Settings
 from app.main import create_app
 from tests.conftest import ORIGIN, tone, wav_bytes
 
@@ -76,9 +77,21 @@ def test_path_traversal_ids_rejected(stack):
     assert c.get(f"/api/v1/jobs/{job['id']}/stems/job").status_code == 404
 
 
-def test_default_bind_is_localhost():
-    from app.config import Settings
+def test_pairing_refused_from_non_loopback_client(stack):
+    c, *_ = stack
+    lan = TestClient(c.app, base_url="http://127.0.0.1:8765", client=("192.168.1.5", 54321))
+    r = lan.get("/api/v1/session", headers={"Origin": ORIGIN})
+    assert r.status_code == 403 and "this computer" in r.json()["detail"]
 
+
+def test_public_bind_forces_pairing_off():
+    s = Settings(host="0.0.0.0", pairing=True)
+    assert s.pairing is False
+    s2 = Settings(host="127.0.0.1", pairing=True)
+    assert s2.pairing is True
+
+
+def test_default_bind_is_localhost():
     assert Settings().host == "127.0.0.1"
 
 

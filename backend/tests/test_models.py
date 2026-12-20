@@ -1,5 +1,6 @@
 import hashlib
 import io
+import urllib.request
 
 import pytest
 
@@ -26,7 +27,7 @@ def _with_prefix(prefix: str) -> bytes:
 @pytest.fixture
 def registry(monkeypatch):
     spec = mmod.REGISTRY["htdemucs_6s"]
-    fake = mmod.ModelSpec(**{**spec.__dict__, "sha256_prefix": "ab"})
+    fake = mmod.ModelSpec(**{**spec.__dict__, "sha256_prefix": "ab", "sha256": None})
     monkeypatch.setitem(mmod.REGISTRY, "htdemucs_6s", fake)
     return fake
 
@@ -81,6 +82,25 @@ def test_delete_and_unknown(tmp_path, registry):
     assert not mm.installed("htdemucs_6s") and not mm.path("htdemucs_6s").exists()
     with pytest.raises(ModelError):
         mm.spec("not-a-model")
+
+
+def test_full_hash_mismatch_leaves_nothing(tmp_path, monkeypatch):
+    spec = mmod.REGISTRY["htdemucs_6s"]
+    fake = mmod.ModelSpec(**{**spec.__dict__, "sha256_prefix": "ab", "sha256": "ab" + "0" * 62})
+    monkeypatch.setitem(mmod.REGISTRY, "htdemucs_6s", fake)
+    payload = _with_prefix("ab")
+    assert hashlib.sha256(payload).hexdigest() != fake.sha256
+    mm = ModelManager(tmp_path, opener=lambda url: Resp(payload))
+    st = mm.download_sync("htdemucs_6s")
+    assert st.status == "error" and "Checksum" in (st.error or "")
+    assert not mm.installed("htdemucs_6s") and not mm.path("htdemucs_6s").exists()
+
+
+def test_redirect_off_publisher_host_refused():
+    h = mmod.RestrictedRedirectHandler()
+    req = urllib.request.Request("https://dl.fbaipublicfiles.com/demucs/x")
+    with pytest.raises(ModelError, match="redirected"):
+        h.redirect_request(req, None, 302, "Found", {}, "https://evil.example/weights")
 
 
 def test_network_error_reported(tmp_path, registry):

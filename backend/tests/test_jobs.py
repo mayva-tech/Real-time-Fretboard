@@ -95,6 +95,27 @@ def test_cancel_running_job_releases_files(stack):
     assert [p.name for p in (jm.root / job["id"]).iterdir()] == ["job.json"]
 
 
+def test_cancel_during_blocking_load_stays_cancelled(stack):
+    c, jm, _, model = stack
+    started, release = threading.Event(), threading.Event()
+
+    def slow_load(m, d):
+        started.set()
+        release.wait(5)
+        return model
+
+    jm.load_fn = slow_load
+    job = _upload(c, tone())
+    th = threading.Thread(target=jm.process, args=(job["id"],))
+    th.start()
+    assert started.wait(3)
+    assert c.delete(f"/api/v1/jobs/{job['id']}").status_code == 200
+    release.set()
+    th.join(5)
+    j = jm.get(job["id"])
+    assert j["status"] == "cancelled" and j["error"] is None
+
+
 def test_cancel_queued_job(stack):
     c, jm, *_ = stack
     job = _upload(c, tone())

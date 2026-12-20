@@ -2,6 +2,7 @@
 so the launch scripts and tests can change them without code edits."""
 from __future__ import annotations
 
+import ipaddress
 import os
 import secrets
 from dataclasses import dataclass, field
@@ -20,6 +21,27 @@ DEFAULT_ORIGINS = (
 
 def _env(name: str, default: str) -> str:
     return os.environ.get(f"FRETBOARD_{name}", default)
+
+
+def is_public_bind(host: str) -> bool:
+    """True when the listen address is not loopback (LAN/WAN exposure)."""
+    try:
+        return not ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return host not in ("localhost",)
+
+
+def is_loopback_client(host: str | None) -> bool:
+    """True for this machine (and Starlette's TestClient host name)."""
+    if not host:
+        return False
+    h = host.strip().strip("[]").lower()
+    if h in ("localhost", "127.0.0.1", "::1", "testclient"):
+        return True
+    try:
+        return ipaddress.ip_address(h).is_loopback
+    except ValueError:
+        return False
 
 
 def _default_data_dir() -> Path:
@@ -49,6 +71,11 @@ class Settings:
     #: 'auto' | 'cpu' | 'cuda' | 'mps'
     device: str = "auto"
 
+    def __post_init__(self) -> None:
+        # pairing hands the token to whoever can send an Origin header; never on a public bind
+        if is_public_bind(self.host):
+            object.__setattr__(self, "pairing", False)
+
     @property
     def jobs_dir(self) -> Path:
         return self.data_dir / "jobs"
@@ -69,6 +96,8 @@ class Settings:
         if tok := os.environ.get("FRETBOARD_TOKEN"):
             s.token = tok
         s.pairing = _env("PAIRING", "1") not in ("0", "false", "no")
+        if is_public_bind(s.host):
+            s.pairing = False
         s.max_upload_mb = int(_env("MAX_UPLOAD_MB", str(s.max_upload_mb)))
         s.max_duration_s = float(_env("MAX_DURATION_S", str(s.max_duration_s)))
         s.job_ttl_hours = float(_env("JOB_TTL_HOURS", str(s.job_ttl_hours)))

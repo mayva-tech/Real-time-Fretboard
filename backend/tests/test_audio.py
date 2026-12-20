@@ -69,6 +69,44 @@ def test_resample_and_fit_length():
     assert np.max(np.abs(z[:, mid] - x[:, mid])) < 1e-2
 
 
+def test_high_rate_multichannel_rejected_before_read(tmp_path, monkeypatch):
+    p = tmp_path / "wide.flac"
+    p.write_bytes(b"fLaC" + b"\0" * 64)
+
+    class Info:
+        samplerate = 384_000
+        channels = 8
+        duration = 1.0
+
+    monkeypatch.setattr(ap.sf, "info", lambda path: Info())
+    monkeypatch.setattr(ap.sf, "read", lambda *a, **k: (_ for _ in ()).throw(AssertionError("sf.read must not run")))
+    with pytest.raises(ap.AudioError, match="(channels|Sample rate)"):
+        ap.decode(p)
+
+
+def test_ffmpeg_stdout_capped(tmp_path, monkeypatch):
+    p = tmp_path / "song.m4a"
+    p.write_bytes(b"\0\0\0\x20ftypM4A " + b"\0" * 8)
+
+    class Endless:
+        def __init__(self):
+            self.stdout = self
+            self.stderr = __import__("io").BytesIO(b"")
+        def read(self, n):
+            return b"x" * n
+        def kill(self):
+            pass
+        def wait(self, timeout=None):
+            return 0
+        def poll(self):
+            return 0
+
+    monkeypatch.setattr(ap, "ffmpeg_path", lambda: "ffmpeg")
+    monkeypatch.setattr(ap.subprocess, "Popen", lambda *a, **k: Endless())
+    with pytest.raises(ap.AudioError, match="size limit"):
+        ap.decode(p, max_duration_s=0.05)
+
+
 def test_write_wav_switches_to_float_when_clipping(tmp_path):
     x = tone() * 5
     w = ap.write_wav(tmp_path / "a.wav", x, 44100)

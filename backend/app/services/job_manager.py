@@ -264,10 +264,24 @@ class JobManager:
         return self._worker is None or self._worker.is_alive()
 
     # ---------- worker ----------
+    def _claim(self, job_id: str, expected: str, new: str) -> bool:
+        """Atomically move a job from expected → new. False if cancelled, missing, or already moved (KI-19)."""
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if not job or job["status"] != expected:
+                return False
+            if self._cancelled(job_id):
+                return False
+            job.update(status=new, stage=STAGE_LABEL[new], progress=0.0, updated=time.time())
+            self._save(job)
+            return True
+
     def _update(self, job_id: str, force: bool = True, **kw) -> None:
         with self._lock:
             job = self._jobs.get(job_id)
             if not job:
+                return
+            if job["status"] == "cancelled":
                 return
             job.update(kw, updated=time.time())
             if "status" in kw:
@@ -309,7 +323,8 @@ class JobManager:
         d = self._dir(jid)
         t = {}
         try:
-            self._update(jid, status="decoding", progress=0.0)
+            if not self._claim(jid, "queued", "decoding"):
+                return
             t0 = time.perf_counter()
             audio, info = ap.decode(d / f"input.{job['format']}", self.s.max_duration_s)
             t["decode_s"] = round(time.perf_counter() - t0, 2)

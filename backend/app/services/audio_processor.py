@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import shutil
 import subprocess
+import time
 from dataclasses import asdict, dataclass
 from math import gcd
 from pathlib import Path
@@ -33,6 +34,10 @@ EXTENSIONS = {".wav": "wav", ".wave": "wav", ".flac": "flac", ".ogg": "ogg", ".o
 
 class AudioError(Exception):
     pass
+
+
+MAX_SAMPLERATE = 192_000
+MAX_CHANNELS = 2
 
 
 @dataclass
@@ -81,21 +86,60 @@ def ffmpeg_path() -> str | None:
     return shutil.which("ffmpeg")
 
 
-def _decode_ffmpeg(path: Path, fmt: str) -> tuple[np.ndarray, int]:
+def _reject_layout(samplerate: int, channels: int, duration: float, max_duration_s: float | None) -> None:
+    if samplerate > MAX_SAMPLERATE:
+        raise AudioError(f"Sample rate {samplerate} Hz is above the {MAX_SAMPLERATE} Hz limit.")
+    if channels > MAX_CHANNELS:
+        raise AudioError(f"This file has {channels} channels; only mono or stereo is accepted.")
+    if max_duration_s and duration > max_duration_s:
+        raise AudioError(f"The song is {duration / 60:.1f} min long; the limit is {max_duration_s / 60:.0f} min.")
+
+
+def _decode_ffmpeg(path: Path, fmt: str, max_duration_s: float | None = None) -> tuple[np.ndarray, int]:
     exe = ffmpeg_path()
     if not exe:
         raise AudioError(f"Decoding {fmt.upper()} needs FFmpeg, which was not found. Install FFmpeg (see backend/README.md) or convert the file to WAV or FLAC.")
     demuxer = FORMATS[fmt][0]
+    limit_s = float(max_duration_s) if max_duration_s else 20 * 60
     cmd = [exe, "-hide_banner", "-loglevel", "error", "-nostdin", "-protocol_whitelist", "file",
-           "-f", demuxer, "-i", str(path), "-vn", "-sn", "-dn", "-f", "wav", "-acodec", "pcm_f32le", "pipe:1"]
+           "-f", demuxer, "-i", str(path), "-t", str(limit_s), "-vn", "-sn", "-dn",
+           "-ac", "2", "-f", "wav", "-acodec", "pcm_f32le", "pipe:1"]
+    # stereo float32 at 192 kHz for limit_s, plus a WAV header
+    cap = int((limit_s + 1) * MAX_SAMPLERATE * MAX_CHANNELS * 4) + 1_048_576
     try:
-        proc = subprocess.run(cmd, capture_output=True, timeout=600, check=False)  # noqa: S603 - fixed argv, no shell
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)  # noqa: S603 - fixed argv, no shell
+    except OSError as e:
+        raise AudioError("FFmpeg could not be started.") from e
+    out = bytearray()
+    err = b""
+    rc = -1
+    try:
+        assert proc.stdout is not None
+        deadline = time.monotonic() + 600
+        while True:
+            if time.monotonic() > deadline:
+                raise AudioError("FFmpeg took too long to decode this file.")
+            chunk = proc.stdout.read(1 << 20)
+            if not chunk:
+                break
+            out.extend(chunk)
+            if len(out) > cap:
+                raise AudioError("Decoded audio is larger than the size limit.")
+        err = proc.stderr.read() if proc.stderr else b""
+        rc = proc.wait(timeout=30)
     except subprocess.TimeoutExpired as e:
         raise AudioError("FFmpeg took too long to decode this file.") from e
-    if proc.returncode != 0 or not proc.stdout:
-        msg = proc.stderr.decode(errors="replace").strip().splitlines()[-1:] or ["unknown error"]
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+    if rc != 0 or not out:
+        msg = err.decode(errors="replace").strip().splitlines()[-1:] or ["unknown error"]
         raise AudioError(f"FFmpeg could not decode this file: {msg[0]}")
-    data, sr = sf.read(io.BytesIO(proc.stdout), dtype="float32", always_2d=True)
+    data, sr = sf.read(io.BytesIO(bytes(out)), dtype="float32", always_2d=True)
     return data.T.copy(), sr
 
 
@@ -111,22 +155,20 @@ def decode(path: Path, max_duration_s: float | None = None) -> tuple[np.ndarray,
     if FORMATS[fmt][1]:
         try:
             info = sf.info(str(path))
-            if max_duration_s and info.duration > max_duration_s:
-                raise AudioError(f"The song is {info.duration / 60:.1f} min long; the limit is {max_duration_s / 60:.0f} min.")
+            _reject_layout(int(info.samplerate), int(info.channels), float(info.duration), max_duration_s)
             d, sr = sf.read(str(path), dtype="float32", always_2d=True)
             data, decoder = d.T.copy(), "libsndfile"
         except sf.LibsndfileError:
             data = None
     if data is None:
-        data, sr = _decode_ffmpeg(path, fmt)
+        data, sr = _decode_ffmpeg(path, fmt, max_duration_s)
         decoder = "ffmpeg"
     if data.size == 0 or data.shape[1] == 0:
         raise AudioError("The file decoded to zero samples.")
     if not np.isfinite(data).all():
         raise AudioError("The file contains invalid (NaN/inf) samples.")
     duration = data.shape[1] / sr
-    if max_duration_s and duration > max_duration_s:
-        raise AudioError(f"The song is {duration / 60:.1f} min long; the limit is {max_duration_s / 60:.0f} min.")
+    _reject_layout(int(sr), int(data.shape[0]), duration, max_duration_s)
     return data, AudioInfo(fmt, int(sr), int(data.shape[0]), int(data.shape[1]), duration, path.stat().st_size, decoder)
 
 

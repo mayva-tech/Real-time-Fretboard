@@ -1,10 +1,10 @@
 """Model registry, download, integrity check, local cache and deletion.
 
 Weights are never stored in the repository. They are downloaded on request from
-the publisher's own URL into the local data directory. Demucs publishes only an
-8-hex-digit SHA-256 prefix per file (it is in the file name), which is checked on
-every download. The full SHA-256 is recorded on first download and verified on
-every later load (trust on first use), so a file that changes on disk is refused."""
+the publisher's own URL into the local data directory. Each registered model pins
+the full SHA-256 of the published file; a prefix-only match is not enough. HTTPS
+redirects that leave the publisher's host are refused. The recorded digest is
+checked again on every later load, so a file that changes on disk is refused."""
 from __future__ import annotations
 
 import hashlib
@@ -16,6 +16,7 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from urllib.parse import urlparse
 
 DEMUCS_ROOT = "https://dl.fbaipublicfiles.com/demucs/"
 
@@ -37,6 +38,8 @@ class ModelSpec:
     samplerate: int
     notes: str
     quality_modes: tuple[str, ...] = ("fast", "balanced", "high")
+    #: full SHA-256 of the published weights (hex). When set, a prefix-only match is not enough.
+    sha256: str | None = None
 
 
 # Only models whose weights and stems were verified against the publisher's repository.
@@ -50,6 +53,7 @@ REGISTRY: dict[str, ModelSpec] = {
         url=DEMUCS_ROOT + "hybrid_transformer/5c90dfd2-34c22ccb.th",
         filename="5c90dfd2-34c22ccb.th",
         sha256_prefix="34c22ccb",
+        sha256="34c22ccb381c6f9fdbf324f04e1e2fe21aaaf293f5ded163a162697ff9a02ddd",
         stems=("drums", "bass", "other", "vocals", "guitar", "piano"),
         has_guitar_stem=True,
         license="Code MIT; weights likely CC BY-NC (non-commercial)",
@@ -77,6 +81,21 @@ class ModelError(Exception):
     pass
 
 
+class RestrictedRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse HTTPS redirects that leave the publisher's host (KI-17)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        dest = urlparse(newurl)
+        allowed = urlparse(DEMUCS_ROOT)
+        if dest.scheme != "https" or dest.hostname != allowed.hostname:
+            raise ModelError("The download redirected off the publisher's site and was refused.")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _default_opener(url: str):
+    return urllib.request.build_opener(RestrictedRedirectHandler()).open(url, timeout=60)
+
+
 @dataclass
 class DownloadState:
     model_id: str
@@ -91,7 +110,7 @@ class ModelManager:
     def __init__(self, models_dir: Path, opener: Callable[[str], object] | None = None):
         self.dir = models_dir
         self.dir.mkdir(parents=True, exist_ok=True)
-        self._opener = opener or (lambda url: urllib.request.urlopen(url, timeout=60))  # noqa: S310 - fixed https URLs
+        self._opener = opener or _default_opener
         self._downloads: dict[str, DownloadState] = {}
         self._loaded: dict[tuple[str, str], object] = {}
         self._lock = threading.Lock()
@@ -188,7 +207,10 @@ class ModelManager:
                     sha.update(buf)
                     st.received += len(buf)
             digest = sha.hexdigest()
-            if not digest.startswith(spec.sha256_prefix):
+            if spec.sha256:
+                if digest != spec.sha256:
+                    raise ModelError(f"Checksum mismatch: expected SHA-256 {spec.sha256[:8]}…, got {digest[:8]}.")
+            elif not digest.startswith(spec.sha256_prefix):
                 raise ModelError(f"Checksum mismatch: expected a SHA-256 starting {spec.sha256_prefix}, got {digest[:8]}.")
             part.replace(final)
             man = self._manifest()
@@ -223,8 +245,12 @@ class ModelManager:
         with open(p, "rb") as f:
             for buf in iter(lambda: f.read(1 << 20), b""):
                 sha.update(buf)
-        if sha.hexdigest() != rec["sha256"]:
+        digest = sha.hexdigest()
+        if digest != rec["sha256"]:
             raise ModelError(f"Model file '{p.name}' changed on disk since it was downloaded. Delete and download it again.")
+        spec = self.spec(model_id)
+        if spec.sha256 and digest != spec.sha256:
+            raise ModelError(f"Model file '{p.name}' does not match the published checksum. Delete and download it again.")
 
     def load(self, model_id: str, device: str):
         """Load (and cache) a verified model on a device. Returns the torch module."""
@@ -239,7 +265,9 @@ class ModelManager:
         import torch
         from demucs.states import load_model
 
-        pkg = torch.load(self.path(model_id), map_location="cpu", weights_only=False)  # noqa: S614 - verified file
+        # Demucs checkpoints are a pickled model, not a tensor-only file. Load only after
+        # verify() matched the published SHA-256 (KI-17). weights_only=True cannot load them.
+        pkg = torch.load(self.path(model_id), map_location="cpu", weights_only=False)  # noqa: S614 - hash-pinned file
         model = load_model(pkg)
         model.eval()
         if tuple(model.sources) != spec.stems:

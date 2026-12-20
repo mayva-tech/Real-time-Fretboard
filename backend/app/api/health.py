@@ -4,7 +4,7 @@ import platform
 
 from fastapi import APIRouter, HTTPException, Request
 
-from ..config import API_VERSION, APP_VERSION
+from ..config import API_VERSION, APP_VERSION, is_loopback_client
 from ..services.audio_processor import ffmpeg_path
 
 router = APIRouter()
@@ -30,12 +30,17 @@ def health(request: Request) -> dict:
 
 @router.get("/session")
 def session(request: Request) -> dict:
-    """Hands the token to an allowed browser origin. The Origin header cannot be set by
-    a web page, so other sites cannot read it; disable with FRETBOARD_PAIRING=0."""
+    """Hands the token to an allowed browser origin on this computer. The Origin header
+    cannot be set by a web page, but any local process can send it, so the client
+    address must also be loopback. Disable with FRETBOARD_PAIRING=0. Pairing is always
+    off when the backend is bound off loopback."""
     s = request.app.state.settings
     origin = request.headers.get("origin")
+    client = request.client.host if request.client else ""
     if not s.pairing:
         raise HTTPException(403, "Pairing is disabled; paste the token printed by the backend.")
+    if not is_loopback_client(client):
+        raise HTTPException(403, "Pairing is only allowed from this computer.")
     if origin is None or origin not in s.allowed_origins:
         raise HTTPException(403, "Pairing needs a browser request from an allowed origin.")
     return {"token": s.token}
