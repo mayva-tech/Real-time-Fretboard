@@ -16,7 +16,8 @@ export function applyEdit(tab: TabEvent[], e: TabEdit): TabEvent[] {
     case 'move':
       return tab.map((t) => (t.id === e.id ? { ...t, string: e.string, fret: e.fret, edited: true } : t));
     case 'articulation':
-      return tab.map((t) => (t.id === e.id ? { ...t, articulation: e.articulation, edited: true } : t));
+      // the user chose the technique; the position stays as it was (estimated, confirmed or edited)
+      return tab.map((t) => (t.id === e.id ? { ...t, articulation: e.articulation, articulationEdited: true, articulationEstimated: false } : t));
     case 'delete':
       return tab.filter((t) => t.id !== e.id);
     case 'replace':

@@ -863,6 +863,7 @@ class Controller {
     const tab = l.recording && pos
       ? [...l.tab, {
         id: n.id, midi: n.midi, string: pos.string, fret: pos.fret, start: (n.start - tabStart) / 1000, duration: 0, confirmed: n.string !== undefined, articulation,
+        ...(articulation !== 'picked' && n.source !== 'midi' ? { articulationEstimated: true } : {}),
         velocity: n.velocity, velocityEstimated: n.velocityEstimated, detectionConfidence: n.confidence,
         positionScore: n.string === undefined ? n.estimate?.probability : undefined, audioTime: n.audioTime, source: n.source,
       }]
@@ -895,7 +896,7 @@ class Controller {
       activeNotes: l.activeNotes.filter((x) => x.id !== id),
       released: [...l.released.filter((r) => end - r.end < 3000).slice(-8), { ...a, end }],
       history: l.history.map((h) => (h.id === id ? { ...h, duration: dur } : h)),
-      tab: l.tab.map((t) => (t.id === id ? { ...t, duration: dur, ...(pitchCents ? { pitchCents } : {}), ...(bendCents >= 30 ? { bendCents } : {}), ...(t.articulation === 'picked' && contourTechnique(pitchCents) ? { articulation: contourTechnique(pitchCents)! } : {}) } : t)),
+      tab: l.tab.map((t) => (t.id === id ? { ...t, duration: dur, ...(pitchCents ? { pitchCents } : {}), ...(bendCents >= 30 ? { bendCents } : {}), ...(t.articulation === 'picked' && contourTechnique(pitchCents) ? { articulation: contourTechnique(pitchCents)!, articulationEstimated: true } : {}) } : t)),
     });
     this.emit({ type: 'off', midi: a.midi, cents: a.cents, freq: a.freq, time: end, source: a.source });
     this.broadcast();

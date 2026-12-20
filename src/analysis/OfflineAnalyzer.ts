@@ -293,7 +293,7 @@ export function mergeBendChains<T extends ChainNote>(raw: T[]): void {
 export function toTabEvents(notes: AnalyzedNote[]): TabEvent[] {
   return notes.map((n) => ({
     id: n.id, midi: n.midi, string: n.string, fret: n.fret, start: n.start, duration: Math.max(0, n.end - n.start),
-    confirmed: false, articulation: n.articulation, velocity: n.velocity, velocityEstimated: true,
+    confirmed: false, articulation: n.articulation, articulationEstimated: n.articulation !== 'picked', velocity: n.velocity, velocityEstimated: true,
     detectionConfidence: n.confidence, positionScore: n.positionScore, audioTime: n.start, source: 'file' as const,
     ...(n.bendCents >= 30 ? { bendCents: Math.round(n.bendCents) } : {}), ...(n.pitchCents ? { pitchCents: n.pitchCents } : {}),
   }));

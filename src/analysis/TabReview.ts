@@ -285,7 +285,9 @@ export function reviewTab(map: PitchMap, input: TabEvent[], o: ReviewOptions): R
       if (n.confirmed || n.edited) return null;
       const seen = done.get(n.id) ?? new Set<string>();
       done.set(n.id, seen);
-      return propose(map, n, seen, lo, hi);
+      const r = propose(map, n, seen, lo, hi);
+      // a note whose technique the user set is one they consider real: correct it, never delete it
+      return r === 'remove' && n.articulationEdited ? null : r;
     });
     // a run of the same pitch (repeated picking, tremolo) is changed together or not at all:
     // a single note of the run "moving" is usually another instrument, not the guitar

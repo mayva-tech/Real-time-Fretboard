@@ -9,7 +9,7 @@ import { buildRingIndex, soundingAt } from '../analysis/TabSynth';
 import { settingsHandSpan, useSettings, type ActiveNote } from '../store/AppStore';
 import { tabPlayability } from '../guitar/Playability';
 import { positionsForMidi } from '../guitar/FretboardMapper';
-import { toAsciiTab, toJson, toMidiFile, toMusicXml, toPrintableHtml, type TabEvent } from '../guitar/TablatureGenerator';
+import { techniquesEstimated, toAsciiTab, toJson, toMidiFile, toMusicXml, toPrintableHtml, type TabEvent } from '../guitar/TablatureGenerator';
 import { download, printHtml } from '../utils/download';
 import { midiToNoteName } from '../utils/FrequencyUtils';
 import { CHORD_BY_ID } from '../theory/ChordEngine';
@@ -415,7 +415,7 @@ function TabEditor({ time, playing, tabPlaying, onPlayTab, selected, soundingIds
           <Button className="!py-1" onClick={() => download(`${base}.json`, toJson(tab, s.tuning, tempo), 'application/json')}><Download size={12} />JSON</Button>
           <Button className="!py-1" onClick={() => download(`${base}.mid`, toMidiFile(tab, tempo, s.tuning.length) as Uint8Array<ArrayBuffer>, 'audio/midi')}><Download size={12} />MIDI</Button>
           <Button testId="export-musicxml" className="!py-1" onClick={() => download(`${base}.musicxml`, toMusicXml(tab, s.tuning, tempo, base), 'application/vnd.recordare.musicxml+xml')}><Download size={12} />MusicXML</Button>
-          <Button className="!py-1" onClick={() => printHtml(toPrintableHtml(ascii, base, `${tab.length} notes · ${tempo} BPM · ${estimated ? 'string/fret positions estimated from audio' : 'positions confirmed or edited'}`))}><Printer size={12} />Print</Button>
+          <Button className="!py-1" onClick={() => printHtml(toPrintableHtml(ascii, base, `${tab.length} notes · ${tempo} BPM · ${estimated ? 'string/fret positions estimated from audio' : 'positions confirmed or edited'}${techniquesEstimated(tab) ? ' · techniques estimated from audio' : ''}`))}><Printer size={12} />Print</Button>
         </span>
       </div>
       <AsciiTab tab={tab} tuning={s.tuning} tempo={tempo} playing={glowing} testId="analysis-tab" className="max-h-56" />
@@ -460,7 +460,8 @@ function TabEditor({ time, playing, tabPlaying, onPlayTab, selected, soundingIds
                 <td>{midiToNoteName(n.midi)}</td>
                 <td>{s.tuning.length - n.string}/{n.fret}</td>
                 <td className={n.confirmed ? 'text-zinc-100' : n.edited ? 'text-sky-300' : 'italic text-zinc-400'}>{n.confirmed ? 'MIDI' : n.edited ? 'edited' : `est. ${n.positionScore !== undefined ? Math.round(n.positionScore * 100) + '%' : ''}`}{n.reviewed && <span className="ml-1 not-italic text-violet-300" data-reviewed={n.reviewed}>· reviewed ({n.reviewed})</span>}</td>
-                <td>{n.articulation ?? 'picked'}</td>
+                <td className={n.articulationEdited ? 'text-sky-300' : n.articulationEstimated ? 'italic text-zinc-400' : undefined} data-articulation-source={n.articulationEdited ? 'user' : n.articulationEstimated ? 'estimated' : undefined}
+                  title={n.articulationEstimated ? 'Technique inferred from the audio: an estimate' : undefined}>{n.articulation ?? 'picked'}{n.articulationEstimated ? ' (est.)' : ''}</td>
                 <td>{n.velocity !== undefined ? `${Math.round(n.velocity * 100)}${n.velocityEstimated ? ' (est.)' : ''}` : '—'}</td>
                 <td>{n.detectionConfidence !== undefined ? n.detectionConfidence.toFixed(2) : '—'}</td>
                 <td>{n.source ?? '—'}</td>
@@ -469,7 +470,7 @@ function TabEditor({ time, playing, tabPlaying, onPlayTab, selected, soundingIds
           </tbody>
         </table>
       </div>
-      <p className="mt-2 text-[11px] text-zinc-500">Click a note to select it, jump there and correct its string/fret or articulation. Position % and detection are heuristic scores, not probabilities. Velocity from audio is estimated from the signal level. {listening && 'Playback of the recording is not routed into live detection.'}</p>
+      <p className="mt-2 text-[11px] text-zinc-500">Click a note to select it, jump there and correct its string/fret or articulation. Position % and detection are heuristic scores, not probabilities. Velocity from audio is estimated from the signal level, and techniques marked (est.) are inferred from the audio, not certain. {listening && 'Playback of the recording is not routed into live detection.'}</p>
     </Panel>
   );
 }

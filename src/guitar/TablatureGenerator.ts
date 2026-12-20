@@ -15,6 +15,10 @@ export interface TabEvent {
   /** true when later notes revised the estimated position (multi-hypothesis tracker) */
   refined?: boolean;
   articulation?: string;
+  /** true when the articulation (hammer-on, pull-off, slide, bend, vibrato…) was inferred from audio: a heuristic estimate */
+  articulationEstimated?: boolean;
+  /** true once the user set the articulation; says nothing about the position (that is `edited`) */
+  articulationEdited?: boolean;
   /** 0..1. Real MIDI velocity for MIDI notes; an RMS-based estimate for audio (see `velocityEstimated`). Never the detection confidence. */
   velocity?: number;
   velocityEstimated?: boolean;
@@ -81,7 +85,8 @@ export function layoutAsciiTab(events: TabEvent[], tuning: number[], opts: Parti
   const names = tuning.map((m) => midiToNoteName(m).replace(/\d+$/, '')).reverse();
   const width = Math.max(...names.map((n) => n.length));
   const estimated = events.some((e) => !e.confirmed && !e.edited);
-  const lines: TabLine[] = [{ text: `Fretboard Live tab · ${o.tempo} BPM · ${estimated ? 'ESTIMATED positions (audio)' : 'confirmed positions'}`, notes: [] }, { text: '', notes: [] }];
+  const techniques = techniquesEstimated(events) ? ' · techniques (h p / b ~ m *) ESTIMATED from audio' : '';
+  const lines: TabLine[] = [{ text: `Fretboard Live tab · ${o.tempo} BPM · ${estimated ? 'ESTIMATED positions (audio)' : 'confirmed positions'}${techniques}`, notes: [] }, { text: '', notes: [] }];
   for (let m0 = 0; m0 < measures; m0 += o.measuresPerLine) {
     for (let r = 0; r < strings; r++) {
       let text = `${names[r].padStart(width)}|`;
@@ -120,11 +125,25 @@ function articulationMark(a?: string): string {
   }
 }
 
+/** True when any technique label in the tab was inferred from audio (and not set by the user since). */
+export function techniquesEstimated(events: TabEvent[]): boolean {
+  return events.some((e) => e.articulationEstimated);
+}
+
+/** Where a note's articulation came from: set by the user, estimated from audio, or none recorded. */
+function articulationSource(e: TabEvent): 'user' | 'estimated' | 'none' {
+  return e.articulationEdited ? 'user' : e.articulationEstimated ? 'estimated' : 'none';
+}
+
 export function toJson(events: TabEvent[], tuning: number[], tempo: number): string {
   return JSON.stringify({
     app: 'Fretboard Live', version: 1, tempo,
     tuning: tuning.map((m) => midiToNoteName(m)),
-    notes: events.map((e) => ({ ...e, note: midiToNoteName(e.midi), stringNumber: tuning.length - e.string, positionSource: e.confirmed ? 'midi' : e.edited ? 'user' : 'estimated' })),
+    ...(techniquesEstimated(events) ? { techniques: 'Techniques marked articulationSource "estimated" were inferred from audio and are estimates.' } : {}),
+    notes: events.map((e) => ({
+      ...e, note: midiToNoteName(e.midi), stringNumber: tuning.length - e.string, positionSource: e.confirmed ? 'midi' : e.edited ? 'user' : 'estimated',
+      articulationSource: articulationSource(e),
+    })),
   }, null, 2);
 }
 
@@ -246,7 +265,7 @@ export function toMusicXml(events: TabEvent[], tuning: number[], tempo: number, 
 <!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
 <score-partwise version="4.0">
   <work><work-title>${esc(title)}</work-title></work>
-  <identification><encoding><software>Fretboard Live</software></encoding><miscellaneous><miscellaneous-field name="positions">${events.some((e) => !e.confirmed && !e.edited) ? 'estimated from audio' : 'confirmed or edited'}</miscellaneous-field></miscellaneous></identification>
+  <identification><encoding><software>Fretboard Live</software></encoding><miscellaneous><miscellaneous-field name="positions">${events.some((e) => !e.confirmed && !e.edited) ? 'estimated from audio' : 'confirmed or edited'}</miscellaneous-field>${techniquesEstimated(events) ? '<miscellaneous-field name="techniques">estimated from audio</miscellaneous-field>' : ''}</miscellaneous></identification>
   <part-list><score-part id="P1"><part-name>Guitar</part-name></score-part></part-list>
   <part id="P1">
 ${parts.join('\n')}

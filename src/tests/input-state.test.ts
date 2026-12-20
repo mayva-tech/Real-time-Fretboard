@@ -363,6 +363,17 @@ describe('LiveController with the unified input state', () => {
     expect(t.audioTime).toBe(1);
   });
 
+  it('a technique heard in the audio goes into the tab marked as an estimate (KI-11)', async () => {
+    await c.start('live');
+    FakeEngine.all[0].onEvents?.([
+      { type: 'noteOn', midi: 57, freq: 220, time: 1, velocity: 0.5, confidence: 0.9, articulation: 'picked', estimated: false },
+      { type: 'noteOn', midi: 59, freq: 247, time: 1.2, velocity: 0.5, confidence: 0.9, articulation: 'hammer-on', estimated: true },
+    ]);
+    const [picked, hammer] = liveStore.get().tab.slice(-2);
+    expect(picked.articulationEstimated).toBeUndefined();
+    expect(hammer).toMatchObject({ articulation: 'hammer-on', articulationEstimated: true });
+  });
+
   it('a fatal engine fault restarts the engine, then gives up with an error instead of claiming "Listening"', async () => {
     await c.start('live');
     for (let i = 0; i < 3; i++) {
