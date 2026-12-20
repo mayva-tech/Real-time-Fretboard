@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { renderTab } from '../analysis/TabSynth';
+import { renderTab, soundingTabAt } from '../analysis/TabSynth';
+import { computeMarkers } from '../guitar/FretboardModel';
+import { pickModelSettings } from '../hooks/useFretboard';
+import { DEFAULT_SETTINGS } from '../store/AppStore';
 import { buildPitchMap, reviewTab } from '../analysis/TabReview';
 import { reviewCases, runReviewCase, sumReview } from '../benchmarks/reviewBenchmark';
 import { synthPluck } from '../audio/ToneGenerator';
@@ -28,6 +31,26 @@ describe('tab playback synth', () => {
     const cut = renderTab([ev(1, 0, 2, 7, 2), ev(2, 0.3, 2, 9, 0.05)], { sampleRate: SR, duration: 2, maxRing: 0.4 });
     expect(rms(one, 1, 1.5)).toBeGreaterThan(0.001);
     expect(rms(cut, 1, 1.5)).toBe(0); // first note stopped at 0.3 s, second rang at most 0.4 s
+  });
+  it('soundingTabAt lights the exact tab position while the note rings (and stops with the next note on that string)', () => {
+    const tab = [ev(1, 0, 2, 7, 0.05), ev(2, 0.4, 2, 9, 0.05), ev(3, 0.1, 3, 5, 0.2)];
+    expect(soundingTabAt(tab, 0.1).map((n) => n.id).sort()).toEqual([1, 3]);
+    expect(soundingTabAt(tab, 0.2).map((n) => n.id).sort()).toEqual([1, 3]); // short detection still rings ≥0.25 s
+    expect(soundingTabAt(tab, 0.3).map((n) => n.id)).toEqual([3]); // note 1 finished its min ring
+    expect(soundingTabAt(tab, 0.45).map((n) => n.id)).toEqual([2]); // note 1 would still be cut by note 2 on string 2
+    expect(soundingTabAt(tab, 1.0)).toEqual([]);
+    const toActive = (n: TabEvent) => ({
+      id: n.id, midi: n.midi, freq: 0, cents: 0, confidence: 1, start: 0, source: 'live' as const,
+      ...(n.confirmed ? { string: n.string, fret: n.fret } : {}),
+      estimate: { string: n.string, fret: n.fret, probability: 0.5, alternatives: [] },
+    });
+    const s = pickModelSettings(DEFAULT_SETTINGS);
+    const markers = computeMarkers({ s, active: soundingTabAt(tab, 0.1).map(toActive), modeOverride: 'smart' }).filter((m) => m.kind === 'live');
+    expect(markers.map((m) => `${m.string}:${m.fret}`).sort()).toEqual(['2:7', '3:5']);
+    // audio-estimated tab positions must never render as confirmed (honesty rule 1)
+    expect(markers.every((m) => m.estimated && !m.confirmed)).toBe(true);
+    const midi = computeMarkers({ s, active: [toActive({ ...tab[0], confirmed: true })], modeOverride: 'smart' }).filter((m) => m.kind === 'live');
+    expect(midi.map((m) => [`${m.string}:${m.fret}`, m.confirmed])).toEqual([['2:7', true]]);
   });
 });
 

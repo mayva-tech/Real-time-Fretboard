@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, FileAudio, Pause, Play, Printer, Redo2, Repeat, ScanSearch, Sparkles, Trash2, Undo2, Wand2 } from 'lucide-react';
 import { FretboardView } from '../components/FretboardView';
+import { KeyHarmonySuggest } from '../components/KeyHarmonySuggest';
 import { Badge, Button, Panel, Segmented, Select, Slider } from '../components/ui';
 import { analysisStore, canReview, editTab, loadRecording, openLiveTab, redoTab, renderTabAudio, runAnalysis, runHarmony, runTabReview, undoTab, useAnalysis } from '../analysis/analysisStore';
+import { soundingTabAt } from '../analysis/TabSynth';
 import { settingsHandSpan, useSettings, type ActiveNote } from '../store/AppStore';
 import { tabPlayability } from '../guitar/Playability';
 import { positionsForMidi } from '../guitar/FretboardMapper';
@@ -11,6 +13,7 @@ import { download, printHtml } from '../utils/download';
 import { midiToNoteName } from '../utils/FrequencyUtils';
 import { CHORD_BY_ID } from '../theory/ChordEngine';
 import { KEY_NAMES } from '../theory/NoteUtils';
+import { histogramFromNotes } from '../theory/KeyDetector';
 import { useLive } from '../store/AppStore';
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
@@ -103,10 +106,30 @@ export function AnalysisPage() {
   const shownDuration = a.duration || a.tab.reduce((m, n) => Math.max(m, n.start + n.duration), 0);
 
   const notes = a.tab;
-  const sounding = useMemo<ActiveNote[]>(() => notes.filter((n) => n.start <= time && n.start + Math.max(0.08, n.duration) > time).map((n) => ({
-    id: n.id, midi: n.midi, freq: 0, cents: 0, confidence: n.detectionConfidence ?? 1, start: 0, source: 'live' as const,
-    velocity: n.velocity, estimate: { string: n.string, fret: n.fret, probability: n.positionScore ?? 0.5, alternatives: [] },
-  })), [notes, time]);
+  // Highlight the tab positions that are ringing at `time` (same window as tab audio synth).
+  const soundingEvents = useMemo(() => soundingTabAt(notes, time), [notes, time]);
+  const sounding = useMemo<ActiveNote[]>(
+    () =>
+      soundingEvents.map((n) => ({
+        id: n.id,
+        midi: n.midi,
+        freq: 0,
+        cents: 0,
+        confidence: n.detectionConfidence ?? 1,
+        start: 0,
+        source: 'live' as const,
+        // string/fret on an ActiveNote means "exact" (drawn as confirmed); only MIDI-confirmed tab notes qualify.
+        ...(n.confirmed ? { string: n.string, fret: n.fret } : {}),
+        velocity: n.velocity,
+        estimate: { string: n.string, fret: n.fret, probability: n.positionScore ?? 0.5, alternatives: [] },
+      })),
+    [soundingEvents],
+  );
+  const soundingIds = useMemo(() => new Set(soundingEvents.map((n) => n.id)), [soundingEvents]);
+  const keyHist = useMemo(
+    () => histogramFromNotes(notes.map((n) => ({ midi: n.midi, weight: Math.max(0.05, n.duration || 0.25) }))),
+    [notes],
+  );
 
   return (
     <div className="grid gap-4" data-testid="analysis-page">
@@ -168,7 +191,26 @@ export function AnalysisPage() {
         <FretboardView testId="analysis-fretboard" hideLive extraActive={sounding} modeOverride="smart" toolbar={false} />
       )}
 
-      {notes.length > 0 && <TabEditor time={time} selected={selected} onSelect={(id) => { setSelected(id); const n = notes.find((x) => x.id === id); if (n && a.url) seek(n.start); }} />}
+      {notes.length > 0 && (
+        <KeyHarmonySuggest
+          histogram={keyHist}
+          sourceLabel="analysed notes (duration-weighted)"
+          testId="analysis-key-suggest"
+        />
+      )}
+
+      {notes.length > 0 && (
+        <TabEditor
+          time={time}
+          selected={selected}
+          soundingIds={soundingIds}
+          onSelect={(id) => {
+            setSelected(id);
+            const n = notes.find((x) => x.id === id);
+            if (n) seek(n.start);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -301,7 +343,7 @@ function ReviewBar() {
   );
 }
 
-function TabEditor({ time, selected, onSelect }: { time: number; selected: number | null; onSelect: (id: number) => void }) {
+function TabEditor({ time, selected, soundingIds, onSelect }: { time: number; selected: number | null; soundingIds: Set<number>; onSelect: (id: number) => void }) {
   const tab = useAnalysis((x) => x.tab);
   const tempo = useAnalysis((x) => x.tempo);
   const canUndo = useAnalysis((x) => x.canUndo);
@@ -310,7 +352,13 @@ function TabEditor({ time, selected, onSelect }: { time: number; selected: numbe
   const s = useSettings((x) => x);
   const listening = useLive((l) => l.listening);
   const ascii = useMemo(() => toAsciiTab(tab, s.tuning, { tempo }), [tab, s.tuning, tempo]);
-  const current = useMemo(() => { let c: TabEvent | null = null; for (const n of tab) if (n.start <= time) c = n; return c; }, [tab, time]);
+  // Prefer a currently ringing note for autoscroll; fall back to the last onset at or before `time`.
+  const current = useMemo(() => {
+    for (const n of tab) if (soundingIds.has(n.id)) return n;
+    let c: TabEvent | null = null;
+    for (const n of tab) if (n.start <= time) c = n;
+    return c;
+  }, [tab, time, soundingIds]);
   const list = useRef<HTMLDivElement>(null);
   // autoscroll the note table to the note being played
   useEffect(() => {
@@ -381,9 +429,9 @@ function TabEditor({ time, selected, onSelect }: { time: number; selected: numbe
           </tr></thead>
           <tbody>
             {tab.map((n) => (
-              <tr key={n.id} data-note={n.id} onClick={() => onSelect(n.id)}
+              <tr key={n.id} data-note={n.id} data-sounding={soundingIds.has(n.id) ? '1' : undefined} onClick={() => onSelect(n.id)}
                 data-reach={play?.outOfReach.has(n.id) ? 'out' : undefined}
-                className={`cursor-pointer border-t border-white/5 ${n.id === selected ? 'bg-sky-500/20' : current?.id === n.id ? 'bg-emerald-500/15' : play?.outOfReach.has(n.id) ? 'bg-amber-500/10 text-amber-200 hover:bg-amber-500/20' : 'hover:bg-white/5'}`}>
+                className={`cursor-pointer border-t border-white/5 ${n.id === selected ? 'bg-sky-500/20' : soundingIds.has(n.id) ? 'bg-emerald-500/25' : play?.outOfReach.has(n.id) ? 'bg-amber-500/10 text-amber-200 hover:bg-amber-500/20' : 'hover:bg-white/5'}`}>
                 <td className="px-2 py-0.5">{n.start.toFixed(2)}</td>
                 <td>{midiToNoteName(n.midi)}</td>
                 <td>{s.tuning.length - n.string}/{n.fret}</td>
