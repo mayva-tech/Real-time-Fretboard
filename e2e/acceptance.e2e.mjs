@@ -409,7 +409,7 @@ try {
 
   // Local WebSocket bridge: an overlay in a separate browser context (like an OBS Browser Source)
   const BPORT = 4189;
-  const bridge = spawn(process.execPath, [join(root, 'bridge/ws-bridge.mjs'), '--port', String(BPORT)], { cwd: root, stdio: 'ignore' });
+  const bridge = spawn(process.execPath, [join(root, 'bridge/ws-bridge.mjs'), '--port', String(BPORT), '--allow-origin', `http://localhost:${PORT}`], { cwd: root, stdio: 'ignore' });
   try {
     for (let i = 0; i < 30; i++) { if (await fetch(`http://127.0.0.1:${BPORT}/health`).then((r) => r.ok).catch(() => false)) break; await new Promise((r) => setTimeout(r, 100)); }
     const obs = await browser.newContext({ viewport: { width: 400, height: 900 } });
