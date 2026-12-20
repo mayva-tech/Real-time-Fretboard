@@ -54,6 +54,8 @@ def test_cancellation_stops_inside_apply_model(untrained):
 def test_alignment_with_identity_model():
     """With a model that returns its input as every stem, each stem must equal the
     original sample-for-sample after normalisation and two resampling steps."""
+    pytest.importorskip("torch")
+    pytest.importorskip("demucs")
     import torch
 
     class Identity:

@@ -9,7 +9,8 @@ export class NoiseGate {
   hysteresisDb: number;
   holdSec: number;
   private open = false;
-  private lastAbove = -Infinity;
+  /** Last time the signal was at or above the open threshold (not the hysteresis band). */
+  private lastStrong = -Infinity;
 
   constructor(thresholdDb = -50, hysteresisDb = 6, holdSec = 0.05) {
     this.thresholdDb = thresholdDb;
@@ -21,13 +22,13 @@ export class NoiseGate {
     const db = gainToDb(rms);
     if (db >= this.thresholdDb) {
       this.open = true;
-      this.lastAbove = time;
+      this.lastStrong = time;
     } else if (this.open) {
-      if (db < this.thresholdDb - this.hysteresisDb || time - this.lastAbove > this.holdSec * 4) {
-        if (time - this.lastAbove >= this.holdSec) this.open = false;
-      } else {
-        this.lastAbove = time; // still inside hysteresis band
-      }
+      const held = time - this.lastStrong;
+      const belowHysteresis = db < this.thresholdDb - this.hysteresisDb;
+      // Close after the hold once we are below the hysteresis floor, or after 4× hold
+      // even if the signal is lingering in the band (KI-48: never refresh lastStrong there).
+      if ((belowHysteresis || held > this.holdSec * 4) && held >= this.holdSec) this.open = false;
     }
     return this.open;
   }
@@ -38,7 +39,7 @@ export class NoiseGate {
 
   reset(): void {
     this.open = false;
-    this.lastAbove = -Infinity;
+    this.lastStrong = -Infinity;
   }
 }
 

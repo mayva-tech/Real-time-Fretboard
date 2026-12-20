@@ -40,6 +40,7 @@ def test_registry_lists_only_guitar_capable_models():
 
 
 def test_quality_modes_are_real_apply_model_parameters():
+    pytest.importorskip("demucs")
     import inspect
 
     from demucs.apply import apply_model

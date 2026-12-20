@@ -508,3 +508,9 @@ export const liveStore = createStore<LiveState>({
 });
 
 export const useLive = <S,>(sel: (s: LiveState) => S) => useStore(liveStore, sel);
+
+/** True when synthesised/tab audio played through speakers would be re-detected by the live microphone (KI-56). MIDI and simulation do not open the mic. */
+export function liveMicWouldHearSpeakers(): boolean {
+  const l = liveStore.get();
+  return l.listening && l.source === 'live';
+}

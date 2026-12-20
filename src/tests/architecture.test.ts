@@ -49,6 +49,15 @@ describe('architecture guarantees', () => {
     expect(eng).toMatch(/sink\.gain\.value = 0/);
   });
 
+  it('analysis and live tab playback refuse while the microphone is live (KI-56)', () => {
+    const analysis = readFileSync(resolve(SRC, 'pages/AnalysisPage.tsx'), 'utf8');
+    const tabView = readFileSync(resolve(SRC, 'components/TabView.tsx'), 'utf8');
+    const store = readFileSync(resolve(SRC, 'store/AppStore.ts'), 'utf8');
+    expect(store).toMatch(/export function liveMicWouldHearSpeakers/);
+    expect(analysis).toMatch(/liveMicWouldHearSpeakers\(\)/);
+    expect(tabView).toMatch(/liveMicWouldHearSpeakers\(\)/);
+  });
+
   it('simulated tones are refused while live detection runs (acceptance 13, static check)', () => {
     const c = readFileSync(resolve(SRC, 'store/LiveController.ts'), 'utf8');
     expect(c).toMatch(/never inject notes while live detection is running/);

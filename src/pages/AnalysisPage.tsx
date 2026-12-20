@@ -6,7 +6,7 @@ import { AsciiTab } from '../components/AsciiTab';
 import { Badge, Button, Panel, Segmented, Select, Slider } from '../components/ui';
 import { analysisStore, canReview, editTab, loadRecording, openLiveTab, redoTab, renderTabAudio, runAnalysis, runHarmony, runTabReview, undoTab, useAnalysis } from '../analysis/analysisStore';
 import { buildRingIndex, soundingAt } from '../analysis/TabSynth';
-import { settingsHandSpan, useSettings, type ActiveNote } from '../store/AppStore';
+import { liveMicWouldHearSpeakers, settingsHandSpan, useLive, useSettings, type ActiveNote } from '../store/AppStore';
 import { tabPlayability } from '../guitar/Playability';
 import { positionsForMidi } from '../guitar/FretboardMapper';
 import { techniquesEstimated, toAsciiTab, toJson, toMidiFile, toMusicXml, toPrintableHtml, type TabEvent } from '../guitar/TablatureGenerator';
@@ -15,7 +15,6 @@ import { midiToNoteName } from '../utils/FrequencyUtils';
 import { CHORD_BY_ID } from '../theory/ChordEngine';
 import { KEY_NAMES } from '../theory/NoteUtils';
 import { histogramFromNotes } from '../theory/KeyDetector';
-import { useLive } from '../store/AppStore';
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 const ARTICULATIONS = ['picked', 'hammer-on', 'pull-off', 'slide', 'bend', 'vibrato', 'palm-mute', 'harmonic'];
@@ -27,6 +26,7 @@ const ARTICULATIONS = ['picked', 'hammer-on', 'pull-off', 'slide', 'bend', 'vibr
  */
 export function AnalysisPage() {
   const a = useAnalysis((x) => x);
+  const micLive = useLive((l) => l.listening && l.source === 'live');
   const audio = useRef<HTMLAudioElement>(null);
   const tabAudio = useRef<HTMLAudioElement>(null);
   const [time, setTime] = useState(0);
@@ -86,19 +86,22 @@ export function AnalysisPage() {
   }, []);
   const pauseAll = () => { audio.current?.pause(); tabAudio.current?.pause(); setPlaying(false); };
   const playAll = async (from: number) => {
+    if (liveMicWouldHearSpeakers()) return; // tab/recording through speakers would be re-detected (KI-56)
     const els = listen === 'both' ? [audio.current, tabAudio.current] : [master()];
     for (const el of els) if (el) el.currentTime = from;
     await Promise.all(els.map((el) => el?.play().catch(() => undefined)));
     setPlaying(els.some((el) => el && !el.paused));
   };
   const toggle = async () => {
-    if (playing) pauseAll(); else await playAll(time);
+    if (playing) pauseAll();
+    else if (!liveMicWouldHearSpeakers()) await playAll(time);
   };
   const changeListen = (v: 'recording' | 'tab' | 'both') => { pauseAll(); setListen(v); };
   // "Play tab" in the tablature panel: switch to the tab alone and start as soon as its audio is ready
   const pendingTabPlay = useRef(false);
   const playTab = () => {
     if (playing) { pauseAll(); return; }
+    if (liveMicWouldHearSpeakers()) return;
     setListen('tab');
     listenRef.current = 'tab';
     const st = analysisStore.get();
@@ -115,8 +118,13 @@ export function AnalysisPage() {
     el.currentTime = time;
     el.playbackRate = rate;
     el.volume = tabVol;
-    if (pendingTabPlay.current) { pendingTabPlay.current = false; void el.play().then(() => setPlaying(true)).catch(() => undefined); return; }
-    if (playing && listen !== 'recording') void el.play().catch(() => undefined);
+    if (pendingTabPlay.current) {
+      pendingTabPlay.current = false;
+      if (liveMicWouldHearSpeakers()) return;
+      void el.play().then(() => setPlaying(true)).catch(() => undefined);
+      return;
+    }
+    if (playing && listen !== 'recording' && !liveMicWouldHearSpeakers()) void el.play().catch(() => undefined);
   };
   const shownDuration = a.duration || a.tab.reduce((m, n) => Math.max(m, n.start + n.duration), 0);
 
@@ -179,7 +187,7 @@ export function AnalysisPage() {
           {a.url && <audio ref={audio} src={a.url} preload="auto" onEnded={() => { if (listen !== 'tab') setPlaying(false); }} />}
           {a.tabAudio && <audio ref={tabAudio} src={a.tabAudio.url} preload="auto" data-testid="tab-audio" onLoadedMetadata={onTabLoaded} onEnded={() => { if (listen === 'tab') setPlaying(false); }} />}
           <div className="mb-2 flex flex-wrap items-center gap-3 text-xs text-zinc-400">
-            <Button testId="analysis-play" variant={playing ? 'default' : 'primary'} className="!py-1" disabled={listen !== 'recording' && !a.tabAudio} onClick={() => void toggle()}>{playing ? <><Pause size={13} /> Pause</> : <><Play size={13} /> Play</>}</Button>
+            <Button testId="analysis-play" variant={playing ? 'default' : 'primary'} className="!py-1" disabled={(!playing && micLive) || (listen !== 'recording' && !a.tabAudio)} onClick={() => void toggle()}>{playing ? <><Pause size={13} /> Pause</> : <><Play size={13} /> Play</>}</Button>
             <span className="font-mono text-zinc-300" data-testid="analysis-time">{fmt(time)} / {fmt(shownDuration)}</span>
             {notes.length > 0 && (
               <Segmented size="sm" testId="analysis-listen" value={listen} onChange={changeListen}
@@ -373,7 +381,7 @@ function TabEditor({ time, playing, tabPlaying, onPlayTab, selected, soundingIds
   const canRedo = useAnalysis((x) => x.canRedo);
   const name = useAnalysis((x) => x.name);
   const s = useSettings((x) => x);
-  const listening = useLive((l) => l.listening);
+  const micLive = useLive((l) => l.listening && l.source === 'live');
   const ascii = useMemo(() => toAsciiTab(tab, s.tuning, { tempo }), [tab, s.tuning, tempo]);
   // autoscroll target: the latest ringing note, else the last onset at or before `time`
   const current = useMemo(() => {
@@ -406,7 +414,7 @@ function TabEditor({ time, playing, tabPlaying, onPlayTab, selected, soundingIds
   return (
     <Panel title="Tablature editor" testId="tab-editor" right={<Badge tone={estimated ? 'amber' : 'blue'}>{estimated ? 'estimated positions' : 'confirmed / edited'}</Badge>}>
       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-zinc-400">
-        <Button testId="tab-play" variant={tabPlaying ? 'default' : 'primary'} className="!py-1" onClick={onPlayTab} title="Play the generated tab (from the playback position)">{tabPlaying ? <><Pause size={12} /> Pause tab</> : <><Play size={12} /> Play tab</>}</Button>
+        <Button testId="tab-play" variant={tabPlaying ? 'default' : 'primary'} className="!py-1" disabled={!tabPlaying && micLive} onClick={onPlayTab} title={micLive && !tabPlaying ? 'Stop listening first — tab audio would be picked up by the microphone' : 'Play the generated tab (from the playback position)'}>{tabPlaying ? <><Pause size={12} /> Pause tab</> : <><Play size={12} /> Play tab</>}</Button>
         <Button testId="tab-undo" className="!py-1" disabled={!canUndo} onClick={undoTab} title="Undo (Ctrl+Z)"><Undo2 size={12} /> Undo</Button>
         <Button testId="tab-redo" className="!py-1" disabled={!canRedo} onClick={redoTab} title="Redo (Ctrl+Y)"><Redo2 size={12} /> Redo</Button>
         <label className="flex items-center gap-1">Tempo <input aria-label="Tab tempo" type="number" min={30} max={260} value={tempo} onChange={(e) => analysisStore.set({ tempo: +e.target.value || 90 })} className="w-14 rounded bg-ink-900 px-1 py-0.5" /> BPM</label>
@@ -470,7 +478,7 @@ function TabEditor({ time, playing, tabPlaying, onPlayTab, selected, soundingIds
           </tbody>
         </table>
       </div>
-      <p className="mt-2 text-[11px] text-zinc-500">Click a note to select it, jump there and correct its string/fret or articulation. Position % and detection are heuristic scores, not probabilities. Velocity from audio is estimated from the signal level, and techniques marked (est.) are inferred from the audio, not certain. {listening && 'Playback of the recording is not routed into live detection.'}</p>
+      <p className="mt-2 text-[11px] text-zinc-500">Click a note to select it, jump there and correct its string/fret or articulation. Position % and detection are heuristic scores, not probabilities. Velocity from audio is estimated from the signal level, and techniques marked (est.) are inferred from the audio, not certain. {micLive && <span data-testid="tab-play-blocked"> Stop listening before playing the tab — speaker audio would be picked up by the microphone.</span>}</p>
     </Panel>
   );
 }

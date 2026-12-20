@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Pause, Pencil, Play, Circle, Trash2 } from 'lucide-react';
-import { liveStore, setSettings, useLive, useSettings } from '../store/AppStore';
+import { liveMicWouldHearSpeakers, liveStore, setSettings, useLive, useSettings } from '../store/AppStore';
 import { playingAt, toAsciiTab, toJson, toMidiFile, toMusicXml } from '../guitar/TablatureGenerator';
 import { buildRingIndex } from '../guitar/TabTiming';
 import { renderTabWav } from '../analysis/TabSynthClient';
@@ -19,6 +19,7 @@ function loadAudio(el: HTMLAudioElement, url: string, onEnded: () => void): void
 export function TabView() {
   const tab = useLive((l) => l.tab);
   const recording = useLive((l) => l.recording);
+  const micLive = useLive((l) => l.listening && l.source === 'live');
   const s = useSettings((x) => x);
   const [tempo, setTempo] = useState(90);
   const [sel, setSel] = useState<number | null>(null);
@@ -38,11 +39,10 @@ export function TabView() {
   const playSeq = useRef(0);
   const stop = () => { playSeq.current++; player.current?.pause(); setPlaying(false); setPlaybackIds(new Set()); };
   useEffect(() => () => { playSeq.current++; player.current?.pause(); if (player.current?.src) URL.revokeObjectURL(player.current.src); }, []);
-  const micLive = () => liveStore.get().listening && liveStore.get().source !== 'simulation';
   const play = async () => {
     if (!tab.length) return;
     // played to the speakers: never while the microphone is live (it would be detected again)
-    if (micLive()) return;
+    if (liveMicWouldHearSpeakers()) return;
     const seq = ++playSeq.current;
     const t0 = tab[0].start;
     const shifted = tab.map((e) => ({ ...e, start: e.start - t0, duration: e.duration || 0.4 }));
@@ -55,7 +55,7 @@ export function TabView() {
       return;
     }
     if (seq !== playSeq.current) return;
-    if (micLive()) { stop(); return; }
+    if (liveMicWouldHearSpeakers()) { stop(); return; }
     if (player.current?.src) URL.revokeObjectURL(player.current.src);
     const el = player.current ?? new Audio();
     player.current = el;
@@ -83,7 +83,7 @@ export function TabView() {
         <Button className="!py-1" onClick={() => liveStore.set({ recording: !recording })} title="Record detected notes into the tab">
           <Circle size={12} className={recording ? 'fill-rose-500 text-rose-500' : ''} /> {recording ? 'Recording' : 'Paused'}
         </Button>
-        <Button testId="tab-playback" className="!py-1" disabled={!tab.length} onClick={() => (playing ? stop() : void play())}>{playing ? <><Pause size={12} /> Stop</> : <><Play size={12} /> Play back</>}</Button>
+        <Button testId="tab-playback" className="!py-1" disabled={!tab.length || (!playing && micLive)} onClick={() => (playing ? stop() : void play())}>{playing ? <><Pause size={12} /> Stop</> : <><Play size={12} /> Play back</>}</Button>
         <label className="flex items-center gap-1 text-zinc-400">Tempo <input type="number" min={30} max={240} value={tempo} onChange={(e) => setTempo(+e.target.value || 90)} className="w-14 rounded bg-ink-900 px-1 py-0.5" /> BPM</label>
         <span className="ml-auto flex flex-wrap gap-1">
           <Button className="!py-1" disabled={!tab.length} onClick={() => download('fretboard-live-tab.txt', ascii, 'text/plain')}><Download size={12} />TXT</Button>

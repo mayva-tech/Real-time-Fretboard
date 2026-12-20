@@ -78,7 +78,7 @@ npm run build        # type-checks app + tests, outputs dist/
 npm run preview      # http://localhost:4173
 ```
 
-`dist/` is static and can be hosted anywhere over **HTTPS** (microphone access needs HTTPS or localhost). The build uses relative paths, so it also works from a sub-folder. `npm run build` first runs `scripts/vision-assets.mjs`, which copies the hand-tracking runtime and downloads its 7.8 MB model once (camera tracking only; the build still succeeds without it).
+`dist/` is static and can be hosted anywhere over **HTTPS** (microphone access needs HTTPS or localhost). The build uses relative paths, so it also works from a sub-folder. `npm run build` first runs `scripts/vision-assets.mjs`, which copies the hand-tracking runtime from `node_modules` and downloads the 7.8 MB MediaPipe model only when the pinned SHA-256 is missing or does not match (camera tracking only). A missing model warns and the rest of the app still builds; set `REQUIRE_VISION=1` to fail, or pass `--no-download` / `--offline` to skip the network.
 
 ### Install as an app / use offline
 

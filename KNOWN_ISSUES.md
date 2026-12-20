@@ -49,13 +49,13 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 | KI-28 | Medium | Tab review (V2 tip) | Tab review is bend-unaware (cut durations, double bends) | **fixed** |
 | KI-29 | Medium | Tab playback (V2 tip) | Changing articulation does not change playback | **fixed** |
 | KI-30 | Medium | Export | MusicXML hammer-on/pull-off/slide start/stop on the wrong note | **fixed** |
-| KI-31 | Medium | Build | Vision assets downloaded without integrity check; silent offline skip | open |
+| KI-31 | Medium | Build | Vision assets downloaded without integrity check; silent offline skip | **fixed** |
 | KI-32 | Medium | Git | `.gitignore` misses `*.zip`, `.env*`; no `.gitattributes`; branch state | **fixed (partly)** (3173d89): ignore rules + `.gitattributes`; branches await push decision |
 | KI-34 | Medium | Tooling | No hook-dependency lint, no component tests | open |
 | KI-33 | Low | Tooling | `strict` relies on the TS 7 default | open, verified |
 | KI-35 | Low | Windows | Script robustness (exit codes, port readiness, strictPort, ExecutionPolicy) | **fixed (partly)** (944c80b); `-Cuda` open |
 | KI-36 | Low | CI | Workflow injection, no `permissions`, no Windows/macOS jobs | open |
-| KI-37 | Low | Backend tests | Two tests fail without torch/demucs instead of skipping | open, verified |
+| KI-37 | Low | Backend tests | Two tests fail without torch/demucs instead of skipping | **fixed** |
 | KI-38 | Low | Backend deps | Loose pins, no lock; `python-multipart>=0.0.9` | open |
 | KI-39 | Low | Backend | Chunked uploads bypass the pre-read size limit | open |
 | KI-40 | Low | Studio UI | XHR upload path never re-pairs after 401 | open |
@@ -66,7 +66,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 | KI-45 | Low | Audio | Device lost during start-up reports a misleading worker timeout | open |
 | KI-46 | Low | Audio | Worklet allocates a Float32Array per hop on the audio thread | open |
 | KI-47 | Low | Audio | Avoidable allocations on the polyphonic hot path | open |
-| KI-48 | Low | Audio | NoiseGate 4× max-hold clause can never fire | open |
+| KI-48 | Low | Audio | NoiseGate 4× max-hold clause can never fire | **fixed** |
 | KI-49 | Low | Audio | ScriptProcessor fallback timestamps are ~1 buffer late | open |
 | KI-50 | Low | Simulation | Simulation timer / pending-tone arrays grow unbounded | open |
 | KI-51 | Low | Export | MIDI export: same-string overlaps, no bends, no program | open |
@@ -74,7 +74,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 | KI-53 | Low | Analysis | Old tab audio survives loading another recording | **fixed** (f296c39) |
 | KI-54 | Low | UI | String number hardcoded as `6 - string` | open |
 | KI-55 | Low | Tab playback (V2 tip) | Harmonics play the fretted pitch | open |
-| KI-56 | Low | Analysis | Tab playback not blocked while live mic listens | open |
+| KI-56 | Low | Analysis | Tab playback not blocked while live mic listens | **fixed** |
 | KI-57 | Low | Honesty | Fallback scores shown as 100 % / 50 %; heuristic in a `probability` field | open |
 | KI-58 | Low | UI copy | "~170 ms" latency copy hardcoded | open |
 | KI-59 | Low | PWA | Vision JS chunk precached for every user | open |
@@ -355,6 +355,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Root cause:** model accepted if size > 1 MB, WASM by size only, no hash; network failure only warns, so builds ship without hand tracking.
 - **Fix:** pinned SHA-256, write to temp then rename, `REQUIRE_VISION=1` to fail hard, offline flag for CI.
 - **Regression test:** corrupted file is rejected and re-downloaded.
+- **Resolution:** `scripts/vision-assets.mjs` pins the full SHA-256 of MediaPipe Hand Landmarker float16/1 (`fbc2a30080c3c557…`), hashes the existing file (size is not enough), writes downloads to a temp name and only keeps them on a full-hash match, recopies WASM when the destination hash differs from `node_modules`, `--no-download`/`--offline` skip the network, and `REQUIRE_VISION=1` fails the process. Default remains: warn so the rest of the app still builds. Tests in `src/tests/vision-assets.test.ts` (corrupt >1 MB file is removed; good bytes re-download; poison bytes are not installed).
 
 ### KI-32 — Git hygiene: ignore rules, line endings, branch state
 - **Severity:** Medium. **Complexity:** S.
@@ -401,6 +402,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Evidence (verified):** in a venv with the light dependencies, pytest = 50 passed, 5 skipped, 2 failed (`ModuleNotFoundError` demucs / torch).
 - **Fix:** `pytest.importorskip("demucs")` / `("torch")` like the other heavy tests.
 - **Regression test:** pytest in a light venv: 0 failures.
+- **Resolution:** `test_quality_modes_are_real_apply_model_parameters` skips without demucs; `test_alignment_with_identity_model` skips without torch or demucs.
 
 ### KI-38 — Python dependency pinning
 - **Files:** `backend/requirements.txt`, `requirements-dev.txt`. **Complexity:** S.
@@ -467,6 +469,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Root cause / evidence:** in the hysteresis band the else-branch sets `lastAbove = time` every hop, so `time - lastAbove > holdSec*4` is never true in-band; a hum 0–6 dB under threshold keeps the gate open indefinitely.
 - **Fix:** separate `lastStrong` timestamp set only at/above threshold.
 - **Regression test:** one hop at threshold+3 dB, then threshold−3 dB for 1 s → gate closes after ~200 ms.
+- **Resolution:** `lastStrong` is only updated when `db >= threshold`. A signal lingering in the hysteresis band closes after 4× hold. Test `src/tests/noise-gate.test.ts`.
 
 ### KI-49 — ScriptProcessor fallback timestamps ~1 buffer late
 - **Files:** `src/audio/AudioEngine.ts` 152–158. **Complexity:** S.
@@ -512,6 +515,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Files:** `src/pages/AnalysisPage.tsx` `playAll`/`playTab` (V2 `TabView.tsx` 42 has the guard). **Complexity:** S.
 - **Root cause:** synthesised tab played to speakers can be re-detected by a running mic.
 - **Fix:** reuse the TabView guard. **Regression test:** e2e: Play tab refuses while mic listening.
+- **Resolution:** `liveMicWouldHearSpeakers()` (`listening && source === 'live'`) is shared by `TabView` and `AnalysisPage`. Play tab / Play back / analysis Play are disabled with `data-testid="tab-play-blocked"` copy while the mic is live; MIDI and simulation still allow playback. Tests: `src/tests/playback-guard.test.ts` and the architecture import check. Full e2e of the button is still a physical-mic scenario.
 
 ### KI-57 — Fallback scores presented as measurements
 - **Files:** `src/pages/AnalysisPage.tsx` (`confidence: n.detectionConfidence ?? 1`, `probability: n.positionScore ?? 0.5`). **Complexity:** S.

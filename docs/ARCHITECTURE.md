@@ -49,7 +49,7 @@ MIDI guitars bypass the audio path. `MidiEngine` turns MIDI channels into string
 | `src/benchmarks/` | Synthetic corpora, scorers, simulated camera, dataset runner (`npm run bench`) |
 | `backend/` | Optional Python FastAPI service on `127.0.0.1:8765`: Demucs separation (`separation_engine`), verified-model registry (`model_manager`; htdemucs_6s weights likely CC BY-NC), job worker, Host/Origin/token in `security.py`. FAKE separators exist only in tests. |
 | `bridge/` | Dependency-free WebSocket relay + static server for OBS Browser Sources |
-| `scripts/` | `vision-assets.mjs` (copies the MediaPipe runtime, fetches the hand model) |
+| `scripts/` | `vision-assets.mjs` (copies MediaPipe WASM, fetches the hand model only when the pinned SHA-256 is missing) |
 
 ## State
 

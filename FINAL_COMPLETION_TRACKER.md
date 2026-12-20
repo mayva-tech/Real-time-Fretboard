@@ -84,14 +84,14 @@ No confirmed critical or high issue remains open except KI-14's macOS run (Block
 | KI-25 | Tested | bfcache stop+rebroadcast; real pagehide disposes |
 | KI-26, KI-27 | Tested | pitch-bend coalesced to 50 ms; replug after Stop stays detached |
 | KI-28, KI-29, KI-30 | Tested | bends skipped in review; picked ignores contour; MusicXML start/stop |
-| KI-31 | Not started | vision asset integrity |
+| KI-31 | Tested | pinned SHA-256, temp+rename, REQUIRE_VISION, --offline; corrupt file rejected |
 | KI-32 | Tested (partly) | ignore rules; push still owner-gated |
 | KI-34 | Deferred | no component-test harness yet |
 | KI-64 | Open, verified | guitar-presence heuristic; needs real recordings to tune |
 
 ### Low
 
-Address only items with a clear user or safety benefit. KI-35 partly fixed; KI-36 (Windows/macOS CI) is owner/CI; KI-37 skip-without-torch; KI-38 pins; KI-57 honesty of fallback scores. Others deferred unless they fall out of a related change.
+Address only items with a clear user or safety benefit. KI-35 partly fixed; KI-36 (Windows/macOS CI) is owner/CI; KI-37 skip-without-torch **fixed**; KI-48 NoiseGate **fixed**; KI-56 tab-vs-mic **fixed**; KI-38 pins; KI-57 honesty of fallback scores. Others deferred unless they fall out of a related change.
 
 ---
 
