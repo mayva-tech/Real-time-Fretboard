@@ -25,6 +25,10 @@ export interface TabEvent {
   audioTime?: number;
   /** where the note came from */
   source?: 'live' | 'simulation' | 'midi' | 'file';
+  /** largest bend while the note sounded (cents above the fretted note), when measured */
+  bendCents?: number;
+  /** pitch contour (cents from `midi`, every PITCH_STEP s from the start), when measured: bends, vibrato, slides as played */
+  pitchCents?: number[];
   /** what the tab review changed: pitch moved an octave or a semitone, or the length */
   reviewed?: 'octave' | 'semitone' | 'length';
 }
@@ -115,6 +119,7 @@ function articulationMark(a?: string): string {
     case 'pull-off': return 'p';
     case 'slide': return '/';
     case 'bend': return 'b';
+    case 'harmonic': return '*';
     case 'vibrato': return '~';
     case 'palm-mute': return 'm';
     default: return '';
@@ -212,7 +217,8 @@ export function toMusicXml(events: TabEvent[], tuning: number[], tempo: number, 
     const tech = [`<string>${tuning.length - e.string}</string>`, `<fret>${e.fret}</fret>`];
     if (e.articulation === 'hammer-on') tech.push('<hammer-on type="start">H</hammer-on>');
     if (e.articulation === 'pull-off') tech.push('<pull-off type="start">P</pull-off>');
-    if (e.articulation === 'bend') tech.push('<bend><bend-alter>2</bend-alter></bend>');
+    if (e.articulation === 'bend') tech.push(`<bend><bend-alter>${Math.max(0.5, Math.round((e.bendCents ?? 200) / 50) / 2)}</bend-alter></bend>`);
+    if (e.articulation === 'harmonic') tech.push('<harmonic><natural/></harmonic>');
     const orn = e.articulation === 'vibrato' ? '<ornaments><wavy-line type="start"/></ornaments>' : '';
     const slide = e.articulation === 'slide' ? '<slide type="start"/>' : '';
     return `      <note>${chord ? '<chord/>' : ''}<pitch><step>${STEP[pc]}</step>${ALTER[pc] ? `<alter>${ALTER[pc]}</alter>` : ''}<octave>${oct}</octave></pitch><duration>${dur}</duration><voice>1</voice><type>${type}</type>${DOTTED.has(dur) ? '<dot/>' : ''}<notations>${slide}${orn}<technical>${tech.join('')}</technical></notations></note>`;

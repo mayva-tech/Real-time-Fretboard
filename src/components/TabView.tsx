@@ -1,13 +1,20 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Pause, Pencil, Play, Circle, Trash2 } from 'lucide-react';
 import { liveStore, setSettings, useLive, useSettings } from '../store/AppStore';
-import { toAsciiTab, toJson, toMidiFile, toMusicXml } from '../guitar/TablatureGenerator';
+import { playingAt, toAsciiTab, toJson, toMidiFile, toMusicXml } from '../guitar/TablatureGenerator';
+import { renderTab } from '../analysis/TabSynth';
+import { encodeWav16 } from '../benchmarks/dataset';
 import { analysisStore, openLiveTab } from '../analysis/analysisStore';
 import { positionsForMidi } from '../guitar/FretboardMapper';
 import { controller } from '../store/LiveController';
 import { Badge, Button, Panel } from './ui';
 import { AsciiTab } from './AsciiTab';
 import { download } from '../utils/download';
+
+function loadAudio(el: HTMLAudioElement, url: string, onEnded: () => void): void {
+  el.src = url;
+  el.onended = onEnded;
+}
 
 export function TabView() {
   const tab = useLive((l) => l.tab);
@@ -24,23 +31,32 @@ export function TabView() {
   const selected = tab.find((t) => t.id === sel) ?? null;
   const alts = selected ? positionsForMidi(selected.midi, s) : [];
 
+  // Play back: the tab is rendered with its techniques (bends, vibrato, slides, legato, harmonics, palm mutes)
+  // and played through an audio element, so it never feeds the note detector
+  const player = useRef<HTMLAudioElement | null>(null);
+  const stop = () => { player.current?.pause(); setPlaying(false); setPlaybackIds(new Set()); };
+  useEffect(() => () => { player.current?.pause(); if (player.current?.src) URL.revokeObjectURL(player.current.src); }, []);
   const play = async () => {
     if (!tab.length) return;
-    // playback uses the simulation synth (to speakers); never while the microphone is live
+    // played to the speakers: never while the microphone is live (it would be detected again)
     if (liveStore.get().listening && liveStore.get().source !== 'simulation') return;
-    setPlaying(true);
-    await controller.start('simulation');
     const t0 = tab[0].start;
-    // notes starting together (a chord) glow together until the next onset
-    const onsets = [...new Set(tab.map((e) => Math.round((e.start - t0) * 1000)))].sort((a, b) => a - b);
-    for (const ms of onsets) {
-      const group = tab.filter((e) => Math.round((e.start - t0) * 1000) === ms);
-      setTimeout(() => {
-        for (const e of group) controller.tone?.pluck(e.midi, { a4: s.a4, duration: Math.max(0.25, e.duration || 0.4) });
-        setPlaybackIds(new Set(group.map((e) => e.id)));
-      }, ms);
-    }
-    setTimeout(() => { setPlaying(false); setPlaybackIds(new Set()); }, (tab[tab.length - 1].start - t0) * 1000 + 800);
+    const shifted = tab.map((e) => ({ ...e, start: e.start - t0, duration: e.duration || 0.4 }));
+    const pcm = renderTab(shifted, { sampleRate: 48000, a4: s.a4 });
+    if (player.current?.src) URL.revokeObjectURL(player.current.src);
+    const el = player.current ?? new Audio();
+    player.current = el;
+    loadAudio(el, URL.createObjectURL(new Blob([encodeWav16(pcm, 48000) as Uint8Array<ArrayBuffer>], { type: 'audio/wav' })), stop);
+    setPlaying(true);
+    await el.play().catch(() => stop());
+    // notes glow while they sound (chord notes together)
+    const tick = () => {
+      if (!player.current || player.current.paused) return;
+      const byId = playingAt(shifted, player.current.currentTime);
+      setPlaybackIds((prev) => (prev.size === byId.size && [...byId].every((x) => prev.has(x)) ? prev : byId));
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
   };
   const confirmed = tab.length > 0 && tab.every((t) => t.confirmed || t.edited);
 
@@ -54,7 +70,7 @@ export function TabView() {
         <Button className="!py-1" onClick={() => liveStore.set({ recording: !recording })} title="Record detected notes into the tab">
           <Circle size={12} className={recording ? 'fill-rose-500 text-rose-500' : ''} /> {recording ? 'Recording' : 'Paused'}
         </Button>
-        <Button testId="tab-playback" className="!py-1" disabled={!tab.length || playing} onClick={() => void play()}>{playing ? <Pause size={12} /> : <Play size={12} />} Play back</Button>
+        <Button testId="tab-playback" className="!py-1" disabled={!tab.length} onClick={() => (playing ? stop() : void play())}>{playing ? <><Pause size={12} /> Stop</> : <><Play size={12} /> Play back</>}</Button>
         <label className="flex items-center gap-1 text-zinc-400">Tempo <input type="number" min={30} max={240} value={tempo} onChange={(e) => setTempo(+e.target.value || 90)} className="w-14 rounded bg-ink-900 px-1 py-0.5" /> BPM</label>
         <span className="ml-auto flex flex-wrap gap-1">
           <Button className="!py-1" disabled={!tab.length} onClick={() => download('fretboard-live-tab.txt', ascii, 'text/plain')}><Download size={12} />TXT</Button>

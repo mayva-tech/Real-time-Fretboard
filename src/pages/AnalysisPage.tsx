@@ -15,7 +15,7 @@ import { KEY_NAMES } from '../theory/NoteUtils';
 import { useLive } from '../store/AppStore';
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
-const ARTICULATIONS = ['picked', 'hammer-on', 'pull-off', 'slide', 'bend', 'vibrato', 'palm-mute'];
+const ARTICULATIONS = ['picked', 'hammer-on', 'pull-off', 'slide', 'bend', 'vibrato', 'palm-mute', 'harmonic'];
 
 /**
  * Recording analysis (Phase 7, §29–30): a local file is decoded, analysed by the

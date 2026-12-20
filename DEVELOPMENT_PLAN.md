@@ -148,6 +148,14 @@ Request: in Recording Analysis, play the generated tab, play it together with th
 - ✅ Settings → Position estimation → *Hard-to-press frets on thick strings*: Avoid (default) / Allow, both limits adjustable. Fretboard highlighting (all positions of a pitch) and the manual "move to" choices are not limited.
 - Tests: unit (tracker, chord solver, defaults). Position benchmark numbers are unchanged (the corpora never use those frets).
 
+### Techniques in tab playback (user request, 2026-12-20)
+
+- ✅ **Pitch contour per note** (`guitar/PitchContour.ts`): cents from the written note every 20 ms, recorded from the pitch tracker while a single note sounds, live (`LiveController`, stored on the tab entry at note-off; picked notes whose contour shows a bend or vibrato get that articulation) and in Recording Analysis (`TabEvent.pitchCents`, plus `bendCents`).
+- ✅ **Bend chains joined** (`mergeBendChains`): the single-note tracker follows a bend about 75 cents, then re-anchors, so a whole-tone bend arrived as A3 → Bb3 → B3 "hammer-ons". Analysis now joins a chain into one bent note when the pitch glides continuously through each link; real hammer-ons and slides over frets (pitch jumps) are kept apart. Not done for the live tab yet (its entries are already shown); there each piece plays its own part of the glide.
+- ✅ **Technique synth** (`analysis/TabSynth.ts`): the pitch follows the measured contour (bend, release, vibrato as played); otherwise templates: vibrato ±30 cents at 5.5 Hz, bend to the measured amount or a whole tone, slide gliding in from the previous note on the string. Hammer-on/pull-off/slide without pick attack; palm mute dark and short; harmonic bell-like (natural harmonics are not detected from audio: set them in the editor, tab mark `*`, MusicXML `<harmonic>`). MusicXML bends now carry the measured amount.
+- ✅ Used by Recording Analysis (Tab / Both / Play tab) and by the live tab's *Play back*, which now renders audio through an audio element (no longer the simulation engine, so playback never feeds the detector) and glows notes from the audio clock.
+- Tests: pitch of rendered bends/vibrato/contours measured by autocorrelation; a rendered bend analysed back keeps its bend and plays back bent; chain joining; 321 unit, 51/51 browser.
+
 ## Phase 4 — Polyphonic chord intelligence ✅ (detector gain not achieved; documented)
 
 All numbers are in BENCHMARKS.md.
