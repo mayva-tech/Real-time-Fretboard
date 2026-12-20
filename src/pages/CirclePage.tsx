@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
 import { CircleOfFifths } from '../components/CircleOfFifths';
 import { FretboardView } from '../components/FretboardView';
-import { Badge, Button, Panel, Segmented } from '../components/ui';
+import { KeyHarmonySuggest } from '../components/KeyHarmonySuggest';
+import { Button, Panel, Segmented } from '../components/ui';
 import { setSettings, useLive, useSettings } from '../store/AppStore';
 import { borrowedChords, diatonicChords, MAJOR_PROGRESSIONS, MINOR_PROGRESSIONS, scaleSuggestions, secondaryDominants } from '../theory/CircleOfFifths';
 import { chordPcs } from '../theory/ChordEngine';
-import { estimateKey } from '../theory/KeyDetector';
 import { KEY_NAMES, pcName, prefersFlats } from '../theory/NoteUtils';
 import { onFretboardClick } from './LivePage';
 import { getScale } from '../theory/ScaleEngine';
@@ -20,8 +20,6 @@ export function CirclePage() {
   const chords = diatonicChords(s.keyPc, mode, sevenths);
   const progs = mode === 'major' ? MAJOR_PROGRESSIONS : MINOR_PROGRESSIONS;
   const flats = prefersFlats(s.keyPc, mode === 'minor');
-  const est = useMemo(() => estimateKey(hist), [hist]);
-  const total = hist.reduce((a, b) => a + b, 0);
   const patch = useMemo(() => ({}), []);
 
   const select = (pc: number, m: 'major' | 'minor') => setSettings({ keyPc: pc, scaleId: m === 'major' ? 'major' : 'natural-minor', scalePattern: 'full', showScale: true, showChord: false });
@@ -35,23 +33,7 @@ export function CirclePage() {
           <div className="flex justify-center"><CircleOfFifths tonicPc={s.keyPc} mode={mode} onSelect={select} /></div>
           <p className="mt-2 text-center text-[11px] text-zinc-500">Outer ring: major keys · inner ring: relative minors · blue: closely related keys (IV, I, V).</p>
         </Panel>
-        <Panel title="Key estimate from your playing" right={<Badge tone="amber">estimate</Badge>}>
-          {est.length ? (
-            <div className="grid gap-1.5 text-xs">
-              {est.map((k, i) => (
-                <div key={k.name} className="flex items-center gap-2">
-                  <span className={`w-24 ${i === 0 ? 'font-bold text-zinc-100' : 'text-zinc-400'}`}>{k.name}</span>
-                  <div className="h-1.5 flex-1 rounded bg-ink-950"><div className="h-full rounded bg-emerald-400" style={{ width: `${Math.max(4, k.correlation * 100)}%` }} /></div>
-                  <span className="w-10 text-right font-mono text-zinc-400">{k.correlation.toFixed(2)}</span>
-                  {i === 0 && <Button className="!px-2 !py-0.5 text-[11px]" onClick={() => select(k.rootPc, k.mode)}>Use</Button>}
-                </div>
-              ))}
-              <p className="mt-1 text-[11px] text-zinc-500">Based on {total} detected notes (Krumhansl–Schmuckler). Relative major/minor keys share notes, so the top two are often close.</p>
-            </div>
-          ) : (
-            <p className="text-xs text-zinc-500">Play at least a few different notes — a key can’t be identified from a single note. ({total} notes so far)</p>
-          )}
-        </Panel>
+        <KeyHarmonySuggest histogram={hist} sourceLabel="detected notes" testId="circle-key-suggest" showProgressions={false} />
       </aside>
       <div className="grid min-w-0 content-start gap-4">
         <FretboardView onPositionClick={onFretboardClick} settingsPatch={patch} />

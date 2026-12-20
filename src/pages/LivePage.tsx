@@ -3,6 +3,7 @@ import { AudioControls } from '../components/AudioControls';
 import { FretboardView } from '../components/FretboardView';
 import { LiveNoteDisplay } from '../components/LiveNoteDisplay';
 import { ScaleSelector } from '../components/ScaleSelector';
+import { KeyHarmonySuggest } from '../components/KeyHarmonySuggest';
 import { TechniquePanel } from '../components/TechniquePanel';
 import { NoteHistory } from '../components/NoteHistory';
 import { TabView } from '../components/TabView';
@@ -11,7 +12,7 @@ import { DiagnosticsPanel, SimulationPanel } from '../components/SimulationPanel
 import { Panel, Segmented } from '../components/ui';
 import { BackingTrackPanel } from '../components/BackingTrackPanel';
 import { controller } from '../store/LiveController';
-import { liveStore, setSettings, useSettings } from '../store/AppStore';
+import { liveStore, setSettings, useLive, useSettings } from '../store/AppStore';
 
 export function onFretboardClick(string: number, fret: number) {
   const l = liveStore.get();
@@ -45,6 +46,7 @@ function DetectionModeSelector() {
 
 export function LivePage() {
   const orientation = useSettings((s) => s.orientation);
+  const pcHistogram = useLive((l) => l.pcHistogram);
   const { targets, chord, window: suggestWindow } = useImprovTargets();
   const patch = useMemo(() => (chord ? { chordRootPc: chord.rootPc, chordTypeId: chord.typeId, showChord: true } : undefined), [chord]);
   const vertical = orientation === 'vertical';
@@ -57,6 +59,7 @@ export function LivePage() {
         <AudioControls />
         <DetectionModeSelector />
         <Panel title="Key & scale"><ScaleSelector compact /></Panel>
+        <KeyHarmonySuggest histogram={pcHistogram} sourceLabel="detected notes" testId="live-key-suggest" />
         <BackingTrackPanel />
         <SimulationPanel />
       </aside>

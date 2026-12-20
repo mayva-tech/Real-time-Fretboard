@@ -12,6 +12,16 @@ export interface KeyEstimate {
   confidence: number; // 0..1 margin-based
 }
 
+/** Build a 12-bin pitch-class histogram. `weight` defaults to 1 (note count); use duration for duration-weighted. */
+export function histogramFromNotes(notes: { midi: number; weight?: number }[]): number[] {
+  const h = Array(12).fill(0);
+  for (const n of notes) {
+    const pc = ((n.midi % 12) + 12) % 12;
+    h[pc] += n.weight ?? 1;
+  }
+  return h;
+}
+
 /**
  * Krumhansl–Schmuckler key finding over a duration-weighted pitch-class histogram.
  * Returns [] when there is not enough evidence (a single note can never define a key).

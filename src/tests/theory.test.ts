@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { detectChords, CHORD_BY_ID } from '../theory/ChordEngine';
-import { estimateKey } from '../theory/KeyDetector';
+import { estimateKey, histogramFromNotes } from '../theory/KeyDetector';
 import { diatonicChords, secondaryDominants } from '../theory/CircleOfFifths';
 import { adviseNote } from '../theory/ImprovisationEngine';
 import { cagedWindow, getScale, notesPerStringPattern, scaleContext, scaleNoteNames, SCALES, degreeLabel, relativeOf } from '../theory/ScaleEngine';
@@ -79,6 +79,22 @@ describe('key estimation', () => {
     [0, 2, 4, 5, 7, 9, 11].forEach((p) => (h[p] = 1));
     h[0] = 4; h[7] = 3; h[4] = 3;
     const k = estimateKey(h);
+    expect(['C major', 'A minor']).toContain(k[0].name);
+  });
+  it('histogramFromNotes builds duration-weighted pitch classes for analysis', () => {
+    const h = histogramFromNotes([
+      { midi: 60, weight: 2 }, // C
+      { midi: 64, weight: 1 }, // E
+      { midi: 67, weight: 1.5 }, // G
+      { midi: 72, weight: 0.5 }, // C
+    ]);
+    expect(h[0]).toBe(2.5);
+    expect(h[4]).toBe(1);
+    expect(h[7]).toBe(1.5);
+    const k = estimateKey(histogramFromNotes([
+      { midi: 60, weight: 4 }, { midi: 62, weight: 1 }, { midi: 64, weight: 3 },
+      { midi: 65, weight: 1 }, { midi: 67, weight: 3 }, { midi: 69, weight: 1 }, { midi: 71, weight: 1 },
+    ]));
     expect(['C major', 'A minor']).toContain(k[0].name);
   });
 });
