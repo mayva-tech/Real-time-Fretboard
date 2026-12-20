@@ -1,4 +1,4 @@
-import { AudioEngine, type EngineConfig, type EngineFault, type FrameMessage } from '../audio/AudioEngine';
+import { AudioEngine, EngineAbortedError, type EngineConfig, type EngineFault, type FrameMessage } from '../audio/AudioEngine';
 import { currentVisionContext } from '../vision/VisionController';
 import type { NoteEvent, NoteOnEvent } from '../audio/NoteTracker';
 import type { PolyNote } from '../audio/PolyphonicDetector';
@@ -159,7 +159,7 @@ class Controller {
     } catch (e) {
       if (this.engine === eng) this.engine = null;
       await eng.stop().catch(() => undefined);
-      if (!this.isCurrent(gen)) return;
+      if (!this.isCurrent(gen) || e instanceof EngineAbortedError) return;
       const msg = source === 'live' && (e as DOMException)?.name ? describeMicError(e) : `${source === 'live' ? 'Audio' : 'Simulation'} failed to start: ${(e as Error).message}`;
       this.dispatch({ type: 'FAIL', generation: gen, error: msg });
       liveStore.set({ status: 'Stopped', error: msg });

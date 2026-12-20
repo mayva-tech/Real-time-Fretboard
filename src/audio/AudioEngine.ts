@@ -76,6 +76,9 @@ export class AudioEngine {
   private watchdog: ReturnType<typeof setInterval> | null = null;
   private lastFrameAt = 0;
   private stopped = false;
+  private startToken = 0;
+  /** rejects the pending start() immediately when stop() is called */
+  private abortStart: (() => void) | null = null;
   /** effective analysis window reported by the worker */
   windowSize = 0;
   channelInfo: ChannelInfo = { count: 0, active: 0 };
@@ -110,14 +113,27 @@ export class AudioEngine {
   async start(source: EngineSource): Promise<void> {
     await this.stop();
     this.stopped = false;
+    // A stop() or a newer start() bumps the token; every await below re-checks it, so a
+    // superseded start releases what it opened and never touches the newer start's graph.
+    const token = ++this.startToken;
+    const abort = new Promise<never>((_, rej) => { this.abortStart = () => rej(new EngineAbortedError()); });
+    abort.catch(() => undefined);
+    const alive = () => token === this.startToken;
     // Ask for the stream first so that a permission error leaves nothing half-built.
     const stream = source === 'microphone' ? await openInput(this.cfg.deviceId) : null;
+    if (!alive()) {
+      stream?.getTracks().forEach((t) => t.stop());
+      throw new EngineAbortedError();
+    }
     const ctx = new AudioContext({ latencyHint: 'interactive' });
     this.ctx = ctx;
     this.source = source;
+    if (stream) this.stream = stream; // owned from here on, so a concurrent stop() releases it
+    let worker: Worker | null = null;
     try {
       let useWorklet = typeof AudioWorkletNode !== 'undefined' && !!ctx.audioWorklet;
-      if (useWorklet) useWorklet = await loadCaptureWorklet(ctx);
+      if (useWorklet) useWorklet = await Promise.race([loadCaptureWorklet(ctx), abort]);
+      if (!alive()) throw new EngineAbortedError();
       this.gain = ctx.createGain();
       this.gain.gain.value = dbToGain(this.cfg.inputGainDb);
       this.hpf = ctx.createBiquadFilter();
@@ -173,7 +189,6 @@ export class AudioEngine {
       this.gain.connect(this.hpf).connect(this.lpf).connect(capture).connect(this.sink).connect(ctx.destination);
 
       if (stream) {
-        this.stream = stream;
         this.mic = ctx.createMediaStreamSource(stream);
         this.mic.connect(this.gain);
         stream.getAudioTracks().forEach((t) => (t.onended = () => this.onDeviceLost?.()));
@@ -184,7 +199,8 @@ export class AudioEngine {
       }
 
       // Worker + direct worklet→worker channel
-      this.worker = new Worker(new URL('../workers/PitchWorker.ts', import.meta.url), { type: 'module' });
+      worker = new Worker(new URL('../workers/PitchWorker.ts', import.meta.url), { type: 'module' });
+      this.worker = worker;
       const config: ProcessorConfig = {
         sampleRate: ctx.sampleRate, bufferSize: this.cfg.bufferSize, algorithm: this.cfg.algorithm, gateDb: this.cfg.gateDb,
         clarityThreshold: this.cfg.clarityThreshold, a4: this.cfg.a4, mode: this.cfg.mode, range: this.cfg.range, tracker: this.cfg.tracker,
@@ -221,6 +237,7 @@ export class AudioEngine {
       try {
         await Promise.race([
           ready,
+          abort,
           new Promise<never>((_, rej) => {
             timer = setTimeout(() => rej(new Error('The audio analysis worker did not respond. Reload the page and try again.')), WORKER_READY_TIMEOUT_MS);
           }),
@@ -230,17 +247,25 @@ export class AudioEngine {
         ackResolve = null;
         ackReject = null;
       }
+      if (!alive()) throw new EngineAbortedError();
       ctx.onstatechange = () => {
         if (this.ctx !== ctx) return;
         this.onContextState?.(ctx.state);
         if (ctx.state === 'closed' && !this.stopped) this.fault({ kind: 'context-closed', message: 'The browser closed the audio engine.', fatal: true });
       };
-      if (ctx.state === 'suspended') await ctx.resume();
+      if (ctx.state === 'suspended') await Promise.race([ctx.resume(), abort]);
+      if (!alive()) throw new EngineAbortedError();
+      this.abortStart = null;
       this.lastFrameAt = performance.now();
       this.watchdog = setInterval(() => this.checkHealth(), 500);
     } catch (e) {
       stream?.getTracks().forEach((t) => t.stop());
-      await this.stop();
+      if (alive()) await this.stop();
+      else {
+        // superseded: release only what this call created; the engine's fields belong to the newer call
+        worker?.terminate();
+        if (ctx.state !== 'closed') await ctx.close().catch(() => undefined);
+      }
       throw e;
     }
   }
@@ -304,6 +329,10 @@ export class AudioEngine {
   /** Releases the microphone, worker and AudioContext. */
   async stop(): Promise<void> {
     this.stopped = true;
+    this.startToken++;
+    const abortStart = this.abortStart;
+    this.abortStart = null;
+    abortStart?.();
     if (this.watchdog) clearInterval(this.watchdog);
     this.watchdog = null;
     if (this.ctx) this.ctx.onstatechange = null;
@@ -344,6 +373,14 @@ export class AudioEngine {
   /** True while a microphone track is live — used to verify release on stop. */
   get micActive(): boolean {
     return !!this.stream?.getAudioTracks().some((t) => t.readyState === 'live');
+  }
+}
+
+/** start() was cancelled by stop() or a newer start(); not a failure to report. */
+export class EngineAbortedError extends Error {
+  constructor() {
+    super('Audio start was cancelled.');
+    this.name = 'EngineAbortedError';
   }
 }
 
