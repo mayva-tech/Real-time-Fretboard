@@ -110,6 +110,51 @@ def test_delete_finished_job_removes_everything(stack):
     assert c.get(f"/api/v1/jobs/{job['id']}").status_code == 404
 
 
+def _wait_gone(path, seconds=10.0):
+    end = time.time() + seconds
+    while path.exists() and time.time() < end:
+        time.sleep(0.05)
+    return not path.exists()
+
+
+def test_delete_while_a_file_is_locked_reports_deleting_and_finishes_later(stack, monkeypatch):
+    """A stem still being streamed cannot be removed on Windows. The delete must not claim
+    success while separated audio is left on disk, and must finish once the file is released."""
+    import app.services.job_manager as jm_mod
+
+    c, jm, *_ = stack
+    job = _upload(c, tone())
+    jm.process(job["id"])
+    d = jm.root / job["id"]
+    real_rmtree, locked = jm_mod.shutil.rmtree, {"left": 2}
+
+    def rmtree(p, ignore_errors=False, **kw):
+        if p == d and locked["left"] > 0:
+            locked["left"] -= 1
+            return None  # like ignore_errors=True when a file is in use: nothing removed
+        return real_rmtree(p, ignore_errors=ignore_errors, **kw)
+
+    monkeypatch.setattr(jm_mod.shutil, "rmtree", rmtree)
+    r = c.delete(f"/api/v1/jobs/{job['id']}").json()
+    assert r["status"] == "deleting" and d.exists()
+    assert c.get(f"/api/v1/jobs/{job['id']}").status_code == 404
+    assert _wait_gone(d), "the background retry never removed the job folder"
+
+
+def test_delete_during_an_open_stem_handle_removes_the_files_after_release(stack):
+    c, jm, *_ = stack
+    job = _upload(c, tone())
+    jm.process(job["id"])
+    d = jm.root / job["id"]
+    held = open(d / "stems" / "guitar.wav", "rb")  # what an in-flight FileResponse holds
+    try:
+        status = c.delete(f"/api/v1/jobs/{job['id']}").json()["status"]
+        assert status == ("deleting" if d.exists() else "deleted")
+    finally:
+        held.close()
+    assert _wait_gone(d), [str(p) for p in d.rglob("*")]
+
+
 def test_restart_marks_interrupted_jobs_failed(stack, settings):
     c, jm, mm, model = stack
     job = _upload(c, tone())

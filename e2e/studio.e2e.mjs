@@ -103,8 +103,11 @@ try {
   check('A2 Transport advances while playing', p1 >= 1, `${p1}s`);
   check('A2 A/B switch to the guitar stem keeps the position (no restart)', p2 >= p1, `${p1}s -> ${p2}s`);
   check('A2 Preset reflects the A/B choice', (await page.locator('[data-testid=preset-guitar-only]').getAttribute('class')).includes('emerald'));
-  const fetchedStems = mock.log.filter((l) => l.startsWith('GET') && /\/stems\/\w+$/.test(l)).map((l) => l.split('/').pop());
-  check('A2 Stems are fetched lazily (only what was heard)', fetchedStems.length === 1 && fetchedStems[0] === 'guitar', fetchedStems.join(','));
+  const stemGets = () => mock.log.filter((l) => l.startsWith('GET') && /\/stems\/\w+$/.test(l)).map((l) => l.split('/').pop());
+  const f0 = Date.now();
+  while (!stemGets().length && Date.now() - f0 < 3000) await page.waitForTimeout(50);
+  const fetchedStems = stemGets();
+  check('A2 Stems are fetched lazily (only what was heard)', fetchedStems.length === 1 && fetchedStems[0] === 'guitar', `${fetchedStems.join(',') || 'none'} (${Date.now() - f0 + 700} ms after A/B)`);
   await page.click('[data-testid=studio-play]');
   const box = await page.locator('[data-testid=wave-guitar]').boundingBox();
   await page.mouse.click(box.x + box.width * 0.75, box.y + box.height / 2);
@@ -169,16 +172,30 @@ try {
     } else {
       await p.click('[data-testid=studio-separate]');
       const done = await p.waitForSelector('[data-testid=track-guitar]', { timeout: 600000 }).then(() => true, () => false);
-      check('B2 REAL separation finishes with a guitar stem', done, done ? await text(p, 'studio-time') : (await text(p, 'studio-status')));
+      let why = '';
+      if (!done) {
+        // report the backend's own error, not just the UI's status word
+        const api = `http://127.0.0.1:${REAL}/api/v1`;
+        const tok = (await (await fetch(`${api}/session`, { headers: { Origin: ORIGIN } })).json()).token;
+        const jobs = (await (await fetch(`${api}/jobs`, { headers: { Origin: ORIGIN, Authorization: `Bearer ${tok}` } })).json()).jobs ?? [];
+        why = jobs.map((j) => `${j.status}: ${j.error ?? ''} (${j.quality}, ${j.device}, ${j.format})`).join('; ') + ` · ${blog.slice(-400)}`;
+      }
+      check('B2 REAL separation finishes with a guitar stem', done, done ? await text(p, 'studio-time') : `${await text(p, 'studio-status')} — ${why}`);
       await p.click('[data-testid=studio-ab]');
+      // the clock shows whole seconds, so "playing" means it reaches 0:01 (start-up time is reported)
+      const t0 = Date.now();
       await p.click('[data-testid=studio-play]');
-      await p.waitForTimeout(1000);
-      check('B2 Real guitar stem plays', (await pos(p)) >= 0.5);
+      let played = false;
+      while (!played && Date.now() - t0 < 5000) { await p.waitForTimeout(100); played = (await pos(p)) >= 1; }
+      check('B2 Real guitar stem plays', played, `clock reached 0:01 after ${Date.now() - t0} ms`);
       await p.click('[data-testid=studio-play]');
       await p.click('[data-testid=studio-delete-job]');
-      await p.waitForTimeout(500);
-      const left = existsSync(join(data, 'jobs')) ? readdirSync(join(data, 'jobs')) : [];
-      check('B2 Deleting the separation removes its files', left.length === 0, left.join(','));
+      // a stem still being streamed to the page cannot be removed on Windows; the backend retries
+      const jobsLeft = () => (existsSync(join(data, 'jobs')) ? readdirSync(join(data, 'jobs')) : []);
+      const d0 = Date.now();
+      while (jobsLeft().length && Date.now() - d0 < 10000) await p.waitForTimeout(100);
+      const left = jobsLeft();
+      check('B2 Deleting the separation removes its files', left.length === 0, left.length ? left.join(',') : `gone after ${Date.now() - d0} ms`);
     }
     backend.kill();
     await new Promise((r) => backend.once('exit', r));

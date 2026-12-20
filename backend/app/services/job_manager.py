@@ -61,6 +61,8 @@ class JobManager:
         self._q: queue.Queue[str | None] = queue.Queue()
         self._lock = threading.RLock()
         self._last_write: dict[str, float] = {}
+        self._doomed: set[Path] = set()
+        self._reaper: threading.Thread | None = None
         self._recover()
         self.cleanup()
         self._worker: threading.Thread | None = None
@@ -112,6 +114,33 @@ class JobManager:
                 continue
             shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
 
+    def _remove_dir(self, d: Path) -> bool:
+        """Delete a job folder. Returns False if files are still in use (on Windows a stem that is
+        being streamed cannot be removed); those folders are retried in the background until gone."""
+        shutil.rmtree(d, ignore_errors=True)
+        if not d.exists():
+            return True
+        with self._lock:
+            self._doomed.add(d)
+            if self._reaper is None:
+                self._reaper = threading.Thread(target=self._reap, daemon=True, name="job-reaper")
+                self._reaper.start()
+        return False
+
+    def _reap(self) -> None:
+        delay = 0.1
+        while True:
+            time.sleep(delay)
+            with self._lock:
+                for d in list(self._doomed):
+                    shutil.rmtree(d, ignore_errors=True)
+                    if not d.exists():
+                        self._doomed.discard(d)
+                if not self._doomed:
+                    self._reaper = None
+                    return
+            delay = min(delay * 2, 5.0)
+
     def cleanup(self) -> int:
         """Delete jobs older than the TTL. Returns how many were removed."""
         cutoff = time.time() - self.s.job_ttl_hours * 3600
@@ -119,7 +148,7 @@ class JobManager:
         with self._lock:
             for jid, job in list(self._jobs.items()):
                 if job["status"] not in ACTIVE and job.get("updated", 0) < cutoff:
-                    shutil.rmtree(self.root / jid, ignore_errors=True)
+                    self._remove_dir(self.root / jid)
                     del self._jobs[jid]
                     removed += 1
         return removed
@@ -201,8 +230,8 @@ class JobManager:
             return self.get(job_id)
         with self._lock:
             self._jobs.pop(job_id, None)
-        shutil.rmtree(self._dir(job_id), ignore_errors=True)
-        return {**job, "status": "deleted"}
+        gone = self._remove_dir(self._dir(job_id))
+        return {**job, "status": "deleted" if gone else "deleting"}
 
     def stem_path(self, job_id: str, name: str) -> Path:
         job = self.get(job_id)
