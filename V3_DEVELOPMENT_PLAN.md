@@ -14,7 +14,7 @@ synchronised fretboard → interactive practice.**
   AudioWorklet → Worker detection, `analysis/OfflineAnalyzer` runs the live detectors offline on a
   whole file (mono mix-down at 48 kHz), `guitar/PositionService` beam search + `ChordFingering`
   solver, `TabEditor` undo/redo, MusicXML/MIDI/ASCII exports.
-- All files named in the V3 brief exist. Baseline: 292 unit tests, 46 browser checks, build and
+- All files named in the V3 brief exist. Baseline at this Phase 0 audit: 292 unit tests, 46 browser checks, build and
   type check clean, fast-solo F1 0.815 (synthetic). Outstanding V2 limits that matter for V3:
   string-skip duplicates and octave errors in mono detection, polyphonic detector experimental,
   no real-guitar measurements, the offline analyser mixes to mono before analysis.

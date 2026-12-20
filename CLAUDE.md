@@ -117,9 +117,9 @@ a camera string/fret as confirmed. MediaPipe inference still runs on the UI thre
 
 See `FINAL_COMPLETION_TRACKER.md` and `KNOWN_ISSUES.md`. Highest remaining after KI-15/16/17/19/22/23:
 
-- P1: KI-24 start-up auto-restart; KI-13 stale docs; monophonic weaknesses in BENCHMARKS.md (string-skip
-  duplicates, octave errors) — change `NoteTracker` only with `npm run bench` vs the recorded F1.
-- P1: KI-25 pagehide/bfcache; KI-20 studio memory (LRU deferred — fights A/B).
+- P1: monophonic weaknesses in BENCHMARKS.md (string-skip duplicates, octave errors) — change
+  `NoteTracker` only with `npm run bench` vs the recorded F1.
+- P1: KI-20 studio memory (LRU deferred — fights A/B).
 - P2: fingering alternatives UI, OPFS projects, beginner/advanced modes.
 - Blocked without the owner: push, merge to `main`, licensed real songs, physical guitar
   (`PHYSICAL_GUITAR_CHECKLIST.md`), Mac, NVIDIA GPU.

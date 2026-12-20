@@ -31,11 +31,12 @@ Real-time guitar fretboard visualiser. The browser listens to a guitar (mic / US
 
 ## Commands
 - `npm run dev` → http://localhost:5173 (mic needs localhost or HTTPS)
-- `npm test` → Vitest (292 tests on feature/fretboard-live-v2 after the Phase 3 follow-up, all passing)
+- `npm test` → Vitest unit/integration suite (node env). Trust the command output, not counts written in docs.
 - `npm run build` → `tsc -b` (app + tests) then `vite build`. Must stay error-free.
 - `npm run bench` → synthetic pipeline benchmark; record results in BENCHMARKS.md. Track phases in DEVELOPMENT_PLAN.md.
-- `npm run test:e2e` → 46 real-browser checks (needs python3 + Chrome; `CHROME_PATH` env to override).
+- `npm run test:e2e` → real-browser checks (needs python3 + Chrome; `CHROME_PATH` env to override).
+- `npm run test:e2e:studio` → Song Studio mock + real backend (weights optional).
 
 ## Debug
-- `?debug` exposes `window.fretboardLive = { controller, liveStore, settingsStore }`.
+- `?debug` exposes `window.fretboardLive = { controller, liveStore, settingsStore, visionStore, pwaStore }`.
 - `?overlay=1[&bg=transparent|dark|green&orientation=vertical|horizontal&from=5&to=17]` renders the OBS overlay.

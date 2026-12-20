@@ -32,7 +32,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 | KI-03 | Medium | Windows e2e | e2e calls `python3` (Windows Store stub) | **fixed** (238e810) |
 | KI-06 | Medium | Tab playback | Three different "note is sounding" models; `playingAt` is O(n²) per frame | **fixed** (4f9ee9e) |
 | KI-12 | Medium | Honesty | Editing articulation marks the *position* as user-edited | **fixed** (0921d56) |
-| KI-13 | Medium | Docs | Stale test counts; ARCHITECTURE.md has no Song Studio | open |
+| KI-13 | Medium | Docs | Stale test counts; ARCHITECTURE.md has no Song Studio | **fixed** |
 | KI-15 | Medium | Backend security | Pairing hands the token to any local process / LAN when non-loopback | **fixed** |
 | KI-16 | Medium | Backend | No bound on decoded size (decompression bomb) | **fixed** |
 | KI-17 | Medium | Backend | Model verified by 32-bit hash prefix, then `torch.load(weights_only=False)` | **fixed (partly)** |
@@ -42,8 +42,8 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 | KI-21 | Medium | Studio UI | `StemPlayer.dispose()` races in-flight loads; `playing` never resets | **fixed** (this batch) |
 | KI-22 | Medium | Vision | `startVision()` double-start / start-after-stop race | **fixed** |
 | KI-23 | Medium | Audio | Polyphonic window is a fixed sample count (rate-dependent) | **fixed** |
-| KI-24 | Medium | Audio | Start-up failure triggers auto-restart loop | open |
-| KI-25 | Medium | Lifecycle | `pagehide` permanently disposes controller (bfcache) | open |
+| KI-24 | Medium | Audio | Start-up failure triggers auto-restart loop | **fixed** |
+| KI-25 | Medium | Lifecycle | `pagehide` permanently disposes controller (bfcache) | **fixed** |
 | KI-26 | Medium | MIDI | Each pitch-bend message causes two store updates | open |
 | KI-27 | Medium | MIDI | Replugged device re-attaches even when MIDI is stopped | open |
 | KI-28 | Medium | Tab review (V2 tip) | Tab review is bend-unaware (cut durations, double bends) | open |
@@ -217,6 +217,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Evidence (verified):** working tree 321 tests, merged V2+V3 333, e2e 49 checks, studio e2e 33 + 1 skip.
 - **Fix:** replace hard counts with "run `npm test`" or regenerate them; add a Song Studio/backend section to ARCHITECTURE.md.
 - **Regression test:** optional script that fails CI when README's count differs from `vitest --reporter=json` totals.
+- **Resolution:** README / `.cursor/rules/00-project-overview.mdc` / `CURSOR_PROMPT.md` no longer pin a Vitest or e2e count; `docs/ARCHITECTURE.md` has a Song Studio/backend section and the README tree lists `studio/` and `backend/`. Historical snapshots in `V3_BENCHMARKS.md` stay as measurements. No CI count-lock script (optional).
 
 ### KI-15 — Pairing gives the session token to any local process (and LAN when non-loopback)
 - **Severity:** Medium; High if `FRETBOARD_HOST` is non-loopback. **Complexity:** S–M.
@@ -297,6 +298,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Root cause:** a worker init error both rejects `ready` and calls `fault(fatal)`; the controller's fault handler (active during initialising) restarts, superseding and swallowing the original error; mic reopened up to twice more. `'worker-timeout'` fault kind is never emitted.
 - **Fix:** no `fault()` while the ack is pending; controller ignores faults unless `phase === 'running'`.
 - **Regression test:** fake engine fires fatal fault then rejects → phase `error`, `recoveries === 0`, one factory call.
+- **Resolution:** worker init errors and `WorkerTimeoutError` reject `start()` only; `ackPending` gates `fault()`. `onEngineFault` returns unless `phase === 'running'`. Tests: `a fatal fault during start does not auto-restart (KI-24)` in `input-state.test.ts`; worker init/timeout cases in `engine-lifecycle.test.ts`. Running-session auto-restart (max 2/min) is unchanged.
 
 ### KI-25 — `pagehide` permanently disposes the controller
 - **Severity:** Medium (broken state after back/forward cache restore). **Complexity:** S.
@@ -305,6 +307,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Evidence:** line 953 `window.addEventListener('pagehide', () => controller.dispose());`.
 - **Fix:** on `pagehide` only `stop()` + post `bye`; full dispose only when `!e.persisted`, or rebuild on `pageshow`.
 - **Regression test:** dispatch `pagehide{persisted:true}` + `pageshow{persisted:true}`; settings changes still reach the controller; overlay still receives `state`.
+- **Resolution:** Controller listens for `pagehide`/`pageshow` (removed on `dispose`). bfcache (`persisted`) calls `stop()` and re-broadcasts on `pageshow`; a real hide disposes. OverlayBridge removes its `pagehide` listener in `close()`. Test: `src/tests/page-lifecycle.test.ts`.
 
 ### KI-26 — MIDI pitch bend: two store updates per message
 - **Severity:** Medium (per-string pickups send hundreds of bends/s). **Complexity:** S.

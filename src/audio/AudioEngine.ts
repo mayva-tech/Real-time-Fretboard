@@ -77,6 +77,8 @@ export class AudioEngine {
   private lastFrameAt = 0;
   private stopped = false;
   private startToken = 0;
+  /** true while start() is waiting for the worker's `ready` ack — faults must not auto-restart (KI-24) */
+  private ackPending = false;
   /** rejects the pending start() immediately when stop() is called */
   private abortStart: (() => void) | null = null;
   /** effective analysis window reported by the worker */
@@ -222,28 +224,31 @@ export class AudioEngine {
           this.onWindowSize?.(d.windowSize);
           if (d.type === 'ready') ackResolve?.();
         } else if (d.type === 'error') {
+          // During start the reject is the only path; fault() would auto-restart and swallow the error (KI-24).
           if (ackReject) ackReject(new Error(`Audio analysis failed to start: ${d.message}`));
-          this.fault({ kind: 'worker-error', message: `Audio analysis error: ${d.message}`, fatal: !!d.fatal });
+          else this.fault({ kind: 'worker-error', message: `Audio analysis error: ${d.message}`, fatal: !!d.fatal });
         }
       };
       this.worker.onerror = (e) => {
         e.preventDefault?.();
         const err = new Error(`Audio analysis worker crashed${e.message ? `: ${e.message}` : ''}`);
-        ackReject?.(err);
-        this.fault({ kind: 'worker-error', message: err.message, fatal: true });
+        if (ackReject) ackReject(err);
+        else this.fault({ kind: 'worker-error', message: err.message, fatal: true });
       };
       this.worker.postMessage({ type: 'init', config, port: ch.port2 }, [ch.port2]);
       let timer: ReturnType<typeof setTimeout> | null = null;
+      this.ackPending = true;
       try {
         await Promise.race([
           ready,
           abort,
           new Promise<never>((_, rej) => {
-            timer = setTimeout(() => rej(new Error('The audio analysis worker did not respond. Reload the page and try again.')), WORKER_READY_TIMEOUT_MS);
+            timer = setTimeout(() => rej(new WorkerTimeoutError()), WORKER_READY_TIMEOUT_MS);
           }),
         ]);
       } finally {
         if (timer) clearTimeout(timer);
+        this.ackPending = false;
         ackResolve = null;
         ackReject = null;
       }
@@ -288,7 +293,7 @@ export class AudioEngine {
   }
 
   private fault(f: EngineFault): void {
-    if (this.stopped) return;
+    if (this.stopped || this.ackPending) return;
     this.onFault?.(f);
   }
 
@@ -381,6 +386,15 @@ export class EngineAbortedError extends Error {
   constructor() {
     super('Audio start was cancelled.');
     this.name = 'EngineAbortedError';
+  }
+}
+
+/** The analysis worker did not send `ready` in time. Rejects start(); not an onFault (KI-24). */
+export class WorkerTimeoutError extends Error {
+  readonly kind = 'worker-timeout' as const;
+  constructor() {
+    super('The audio analysis worker did not respond. Reload the page and try again.');
+    this.name = 'WorkerTimeoutError';
   }
 }
 

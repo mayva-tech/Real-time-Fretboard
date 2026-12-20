@@ -71,13 +71,11 @@ Debug: `?debug` exposes `window.fretboardLive`; `?overlay=1&bg=transparent` rend
 
 Do not restart completed phases. Continue from `FINAL_COMPLETION_TRACKER.md`.
 
-1. **KI-24** start-up auto-restart loop (AudioEngine / LiveController).
-2. **KI-13** stale documentation counts (README, ARCHITECTURE.md Song Studio section).
-3. **KI-25** `pagehide` / bfcache disposal.
-4. Monophonic detection weaknesses in BENCHMARKS.md (string-skip duplicates, octave errors) — only with
+1. Monophonic detection weaknesses in BENCHMARKS.md (string-skip duplicates, octave errors) — only with
    `npm run bench` against the recorded fast-solo F1; do not weaken assertions.
-5. Physical guitar pass: `PHYSICAL_GUITAR_CHECKLIST.md` (needs the owner and a guitar).
-6. Push / merge to `main` only when the owner names the destination.
+2. **KI-26 / KI-27** MIDI pitch-bend store spam and replug-while-stopped.
+3. Physical guitar pass: `PHYSICAL_GUITAR_CHECKLIST.md` (needs the owner and a guitar).
+4. Push / merge to `main` only when the owner names the destination.
 
 Each KNOWN_ISSUES entry names the regression test to add with the fix. Follow the testing rule:
 re-run only the failing file until green, then the full suite once.

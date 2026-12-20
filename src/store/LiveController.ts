@@ -102,8 +102,20 @@ class Controller {
       void this.refreshPermission();
       this.overlay.onRequestState = () => this.broadcast();
       this.overlay.setBridge(s0.bridgeUrl || null);
+      window.addEventListener('pagehide', this.onPageHide);
+      window.addEventListener('pageshow', this.onPageShow);
     }
   }
+
+  /** bfcache (`persisted`) must not dispose: stop listening and keep subscriptions (KI-25). */
+  private onPageHide = (e: Event): void => {
+    if ((e as PageTransitionEvent).persisted) void this.stop();
+    else this.dispose();
+  };
+
+  private onPageShow = (e: Event): void => {
+    if ((e as PageTransitionEvent).persisted) this.broadcast();
+  };
 
   // ------------------------------------------------------------------ input state
 
@@ -261,6 +273,8 @@ class Controller {
   }
 
   private onEngineFault(f: EngineFault, gen: number, source: 'live' | 'simulation'): void {
+    // Start-up failures must surface through start()'s reject, not this recovery path (KI-24).
+    if (liveStore.get().input.phase !== 'running') return;
     if (!f.fatal) {
       liveStore.set({ error: `${f.message} Detection continues.` });
       return;
@@ -950,8 +964,13 @@ class Controller {
   }
 
   dispose(): void {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', this.onPageHide);
+      window.removeEventListener('pageshow', this.onPageShow);
+    }
     this.unsubscribeSettings();
     if (this.cleanupTimer) clearInterval(this.cleanupTimer);
+    this.cleanupTimer = null;
     void this.stop();
     this.midi?.dispose();
     this.overlay.close();
@@ -964,4 +983,3 @@ function polyDetection(pn: PolyNote): DetectionInfo {
 
 export { Controller };
 export const controller = new Controller();
-if (typeof window !== 'undefined') window.addEventListener('pagehide', () => controller.dispose());

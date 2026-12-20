@@ -37,9 +37,13 @@ export class OverlayBridge {
     }
     if (typeof window !== 'undefined') {
       this.heartbeat = setInterval(() => this.beat(), HEARTBEAT_MS);
-      window.addEventListener('pagehide', () => this.post({ v: PROTOCOL, type: 'bye', session: this.session }));
+      window.addEventListener('pagehide', this.onPageHide);
     }
   }
+
+  private onPageHide = (): void => {
+    this.post({ v: PROTOCOL, type: 'bye', session: this.session });
+  };
 
   private onWire(m: OverlayWire): void {
     const now = Date.now();
@@ -111,8 +115,10 @@ export class OverlayBridge {
   }
 
   close(): void {
+    if (typeof window !== 'undefined') window.removeEventListener('pagehide', this.onPageHide);
     this.post({ v: PROTOCOL, type: 'bye', session: this.session });
     if (this.heartbeat) clearInterval(this.heartbeat);
+    this.heartbeat = null;
     this.ch?.close();
     this.ch = null;
     this.wsUrl = null;

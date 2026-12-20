@@ -70,7 +70,7 @@ No confirmed critical or high issue remains open except KI-14's macOS run (Block
 | ID | Status | Notes |
 |---|---|---|
 | KI-02, KI-03, KI-06, KI-12 | Tested | already fixed |
-| KI-13 | Not started | stale docs / test counts |
+| KI-13 | Tested | counts point at `npm test`; ARCHITECTURE Song Studio section |
 | KI-15 | Tested | loopback client + pairing off on public bind |
 | KI-16 | Tested | sf.info layout check; FFmpeg stdout cap |
 | KI-17 | Tested (partly) | full SHA-256 pinned; redirects off publisher refused; pickle load remains after hash verify |
@@ -80,8 +80,8 @@ No confirmed critical or high issue remains open except KI-14's macOS run (Block
 | KI-21 | Tested | dispose generation token; playing false at end; aux TAB clock |
 | KI-22 | Tested | startGen + tracker promise; stale mediaTime skip; 300 ms hand decay |
 | KI-23 | Tested | poly window ≥ 170 ms at 44.1/48/96 kHz; cadence ±10 % |
-| KI-24 | Not started | auto-restart loop |
-| KI-25 | Not started | pagehide / bfcache |
+| KI-24 | Tested | start faults no longer auto-restart; WorkerTimeoutError rejects start() |
+| KI-25 | Tested | bfcache stop+rebroadcast; real pagehide disposes |
 | KI-26, KI-27 | Not started | MIDI |
 | KI-28, KI-29, KI-30 | Not started | tab review / articulation playback / MusicXML |
 | KI-31 | Not started | vision asset integrity |

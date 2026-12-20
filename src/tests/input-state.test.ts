@@ -387,6 +387,28 @@ describe('LiveController with the unified input state', () => {
     expect(liveStore.get().error).toMatch(/Automatic recovery failed/);
   });
 
+  it('a fatal fault during start does not auto-restart (KI-24)', async () => {
+    slow = true;
+    liveStore.set((l) => ({ diag: { ...l.diag, recoveries: 0 } }));
+    const starting = c.start('live');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(FakeEngine.all).toHaveLength(1);
+    expect(liveStore.get().input.phase).toBe('initializing');
+    const eng = FakeEngine.all[0];
+    eng.onFault?.({ kind: 'worker-error', message: 'Audio analysis failed to start: init', fatal: true });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(FakeEngine.all).toHaveLength(1);
+    expect(liveStore.get().diag.recoveries).toBe(0);
+    eng.fail = new Error('Audio analysis failed to start: init');
+    eng.release!();
+    await starting;
+    expect(FakeEngine.all).toHaveLength(1);
+    expect(liveStore.get().input.phase).toBe('error');
+    expect(liveStore.get().listening).toBe(false);
+    expect(liveStore.get().diag.recoveries).toBe(0);
+    expect(liveStore.get().error).toMatch(/failed to start/);
+  });
+
   it('audio device loss stops the engine, clears notes and reports', async () => {
     await c.start('live');
     const eng = FakeEngine.all[0];

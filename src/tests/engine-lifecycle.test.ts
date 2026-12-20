@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AudioEngine, EngineAbortedError, WORKER_READY_TIMEOUT_MS, type EngineConfig } from '../audio/AudioEngine';
+import { AudioEngine, EngineAbortedError, WorkerTimeoutError, WORKER_READY_TIMEOUT_MS, type EngineConfig, type EngineFault } from '../audio/AudioEngine';
 
 // Minimal Web Audio / media / worker fakes: enough for AudioEngine.start() to build its graph.
 class FakeTrack {
@@ -120,5 +120,40 @@ describe('AudioEngine start/stop never leaves the microphone open (KI-07)', () =
     expect(liveTracks()).toBe(0);
     expect(openContexts()).toBe(0);
     expect(workers.every((w) => w.terminated)).toBe(true);
+  });
+
+  it('a worker init error rejects start and does not fire onFault (KI-24)', async () => {
+    workerAutoReady = false;
+    const faults: EngineFault[] = [];
+    const eng = new AudioEngine(cfg);
+    eng.onFault = (f) => faults.push(f);
+    const starting = eng.start('microphone');
+    await flush();
+    grantMic();
+    await flush();
+    expect(workers).toHaveLength(1);
+    workers[0].onmessage?.({ data: { type: 'error', message: 'init failed', fatal: true } });
+    await expect(starting).rejects.toThrow(/failed to start: init failed/);
+    expect(faults).toEqual([]);
+    expect(liveTracks()).toBe(0);
+    expect(openContexts()).toBe(0);
+  });
+
+  it('a worker ready timeout rejects as worker-timeout without onFault (KI-24)', async () => {
+    workerAutoReady = false;
+    vi.useFakeTimers();
+    const faults: EngineFault[] = [];
+    const eng = new AudioEngine(cfg);
+    eng.onFault = (f) => faults.push(f);
+    const starting = eng.start('microphone');
+    await flush();
+    grantMic();
+    await flush();
+    const pending = expect(starting).rejects.toBeInstanceOf(WorkerTimeoutError);
+    await vi.advanceTimersByTimeAsync(WORKER_READY_TIMEOUT_MS);
+    await pending;
+    expect(faults).toEqual([]);
+    expect(liveTracks()).toBe(0);
+    expect(openContexts()).toBe(0);
   });
 });

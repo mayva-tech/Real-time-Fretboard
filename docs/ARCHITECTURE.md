@@ -1,8 +1,10 @@
 # Architecture
 
-Fretboard Live is a static single-page app (Vite + React 19 + TypeScript). Everything
-runs in the browser: there is no backend. The only optional server is the local
-WebSocket bridge for OBS (`bridge/ws-bridge.mjs`).
+Fretboard Live is a static single-page app (Vite + React 19 + TypeScript). Audio
+analysis, theory and the fretboard UI run in the browser. Two optional local
+processes can sit beside it: the OBS WebSocket bridge (`bridge/ws-bridge.mjs`)
+and the V3 AI backend (`backend/`, FastAPI on `127.0.0.1:8765`). Neither is
+required for live detection.
 
 ## Threads and data flow
 
@@ -42,8 +44,10 @@ MIDI guitars bypass the audio path. `MidiEngine` turns MIDI channels into string
 | `src/practice/` | Exercises, `PracticeDb` (IndexedDB), `Analytics` (pure session/history/export functions) |
 | `src/store/` | `createStore` (tiny external store), `AppStore` (persisted `settingsStore` + `liveStore`), `LiveController`, `InputStateMachine`, `OverlayBridge` + `OverlayProtocol`, `ViewModes` |
 | `src/video/`, `src/vision/` | Webcam; EXPERIMENTAL camera fretboard tracking (calibration homography, MediaPipe hand tracker, fingertip estimates, fusion) |
+| `src/studio/` | V3 AI Song Studio front end: `BackendClient` (pairing + SSE), `StemMixer`, `StemPlayer` (one Web Audio clock), `studioStore`. Page `SongStudioPage` is lazy-loaded. Must work with the backend absent (browser-only mode). Stems are AI estimates. |
 | `src/pwa/` | Service-worker template and registration (install, offline, update prompt) |
 | `src/benchmarks/` | Synthetic corpora, scorers, simulated camera, dataset runner (`npm run bench`) |
+| `backend/` | Optional Python FastAPI service on `127.0.0.1:8765`: Demucs separation (`separation_engine`), verified-model registry (`model_manager`; htdemucs_6s weights likely CC BY-NC), job worker, Host/Origin/token in `security.py`. FAKE separators exist only in tests. |
 | `bridge/` | Dependency-free WebSocket relay + static server for OBS Browser Sources |
 | `scripts/` | `vision-assets.mjs` (copies the MediaPipe runtime, fetches the hand model) |
 
@@ -100,4 +104,13 @@ Worklet modules bypass service workers. The engine therefore fetches the worklet
 | `npm run test:e2e` | Real Chrome with a fake microphone WAV and fake camera, the overlay and bridge, fallbacks, layouts, a long run and the PWA |
 | `npm run bench` | Report-only benchmarks |
 
-CI runs all three (`.github/workflows/ci.yml`).
+CI runs unit tests, e2e and bench (`.github/workflows/ci.yml`). Treat any test
+count written in a document as a snapshot; run `npm test` for the current total.
+
+## Song Studio (optional local AI)
+
+The AI Song Studio page talks to `backend/` when it is running, and degrades to
+browser-only mode when it is not. Pairing (`GET /api/v1/session`) is loopback-only
+and is forced off on a public bind. Guitar-stem → TAB lives in
+`src/studio/StemTranscribe.ts` (estimates, never MIDI-confirmed). Measured
+separation numbers: `V3_BENCHMARKS.md`. Setup: `backend/README.md`.

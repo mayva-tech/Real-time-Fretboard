@@ -50,11 +50,11 @@ mute/solo/volume/pan per stem, the A/B button, drag across a waveform to loop a 
 download any stem as WAV.
 
 **Honest limits.** Stems are AI estimates with bleed and artefacts; every guitar in the song
-lands in one guitar stem; separation quality has **not been measured yet** (see
-V3_BENCHMARKS.md). The htdemucs_6s **weights' licence is unclear and likely non-commercial**
-(CC BY-NC, per the Demucs author). Playback speed in the studio is fixed at 100% until the
-practice tools arrive. Publishing separated stems of copyrighted songs may need the rights
-holder's permission.
+lands in one guitar stem. Synthetic and real-model timings are in V3_BENCHMARKS.md; licensed
+multitracks have not been run, so do not treat those numbers as real-song quality. The
+htdemucs_6s **weights' licence is unclear and likely non-commercial** (CC BY-NC, per the
+Demucs author). Playback speed in the studio is fixed at 100% until the practice tools arrive.
+Publishing separated stems of copyrighted songs may need the rights holder's permission.
 
 **Privacy.** Audio never leaves the computer: the backend binds to localhost, checks Host and
 Origin, needs a session token, and deletes job files on cancel, on request, or after 24 hours.
@@ -92,8 +92,9 @@ The production build is a Progressive Web App:
 ## Tests
 
 ```bash
-npm test             # 292 unit/integration tests (Vitest, generated audio signals)
-npm run test:e2e     # 46 real-browser checks: Chrome + Playwright, guitar WAV as a fake microphone
+npm test             # Vitest unit/integration tests on generated audio signals (run this for the current count)
+npm run test:e2e     # real-browser checks: Chrome + Playwright, guitar WAV as a fake microphone
+npm run test:e2e:studio  # Song Studio: mock backend (UI) + real backend (separation skipped without weights)
 npm run bench        # synthetic benchmarks: pipeline, fast-solo (7 200 notes), chords, chord intelligence, positions → bench-results/
 npm run lint && npm run typecheck   # what CI runs (.github/workflows/ci.yml) besides the above
 ```
@@ -171,23 +172,28 @@ npm run lint && npm run typecheck   # what CI runs (.github/workflows/ci.yml) be
 ```
 src/
   audio/    AudioEngine, AudioInputManager, AudioProcessor (per-hop pipeline), PitchDetector (MPM/YIN + octave guard),
-            PolyphonicDetector, NoiseGate, NoteTracker, ToneGenerator (simulation), Calibration
+            PolyphonicDetector, HybridFusion, NoiseGate, NoteTracker, ToneGenerator (simulation), Calibration
   workers/  PitchWorker            public/worklets/capture-processor.js (AudioWorklet)
   midi/     MidiEngine, MidiChannelMapper
-  guitar/   FretboardMapper, FretboardModel (orientation-agnostic markers), PositionEstimator, TuningManager,
-            TechniqueDetector, TablatureGenerator
+  guitar/   FretboardMapper, FretboardModel, PositionService → PositionTracker (beam) + PositionEstimator (V1),
+            Playability, PositionPreferences, PlayingRegion, TimbreModel, ChordFingering, TuningManager,
+            TechniqueDetector, TablatureGenerator, TabEditor
   theory/   NoteUtils, ScaleEngine, ChordEngine, KeyDetector, CircleOfFifths, ImprovisationEngine
   practice/ Exercises, PracticeDb (IndexedDB), Analytics
-  analysis/ OfflineAnalyzer (recording analysis)      backing/ backing tracks, chord timeline
+  analysis/ OfflineAnalyzer, TabSynth, TabReview, analysisStore
+  backing/  backing tracks, chord timeline
+  studio/   AI Song Studio (BackendClient, StemMixer, StemPlayer, studioStore) — works with the backend absent
   store/    AppStore (settings + live state), LiveController, OverlayBridge + OverlayProtocol, improvStore
   pwa/      service-worker template + registration (install, offline, update prompt)
   video/    Webcam (explicit-click camera, video only)
   vision/   EXPERIMENTAL camera fretboard tracking: calibration homography, HandTracker (MediaPipe), fingertip estimates, audio-visual fusion
   components/, pages/, hooks/, utils/ (FrequencyUtils, FFT)
   tests/    Vitest suites + deterministic signal generators
+backend/    optional local FastAPI/Demucs service (127.0.0.1:8765); Host/Origin/token checks
 e2e/        Playwright acceptance run with a generated guitar WAV as fake microphone (+ fake camera, PWA, layouts, long run)
+            studio.e2e.mjs: Song Studio mock + real backend
 bridge/     local WebSocket relay for OBS            scripts/  vision asset fetcher
-dataset/    format for your own benchmark recordings  docs/     architecture and audio guides
+dataset/    format for your own benchmark recordings  docs/     architecture, audio, source separation, transcription
 ```
 
-Debug handle: open the app with `?debug` to expose `window.fretboardLive` (controller and stores).
+Debug handle: open the app with `?debug` to expose `window.fretboardLive` (`controller`, `liveStore`, `settingsStore`, `visionStore`, `pwaStore`).
