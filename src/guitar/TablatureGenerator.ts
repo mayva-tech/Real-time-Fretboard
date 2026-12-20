@@ -30,6 +30,10 @@ export interface TabEvent {
   audioTime?: number;
   /** where the note came from */
   source?: 'live' | 'simulation' | 'midi' | 'file';
+  /** which stem was analysed (`guitar` after separation, `mix` otherwise) */
+  sourceStem?: string;
+  /** detector that produced the note (`mpm-mono`, `poly`, …) */
+  engine?: string;
   /** largest bend while the note sounded (cents above the fretted note), when measured */
   bendCents?: number;
   /** pitch contour (cents from `midi`, every PITCH_STEP s from the start), when measured: bends, vibrato, slides as played */

@@ -146,6 +146,14 @@ export function openLiveTab(): void {
   syncHistory();
 }
 
+/** Open a tab produced elsewhere (AI Song Studio) in the editor. Positions stay as they were. */
+export function openExternalTab(tab: TabEvent[], name: string, duration: number): void {
+  newSession();
+  history = new TabHistory(tab);
+  analysisStore.set({ name, url: null, peaks: null, result: null, harmony: [], review: null, duration, error: null });
+  syncHistory();
+}
+
 let tabRender: { tab: TabEvent[]; done: Promise<void> } | null = null;
 
 /**

@@ -92,6 +92,13 @@ try {
   check('A1 Guitar spectrogram and presence shown', await page.locator('[data-testid=studio-spectrogram] canvas').isVisible() && (await text(page, 'studio-guitar-presence')).includes('present'));
   check('A1 AI-estimate disclaimer is visible', (await text(page, 'studio-disclaimer')).includes('AI estimates'));
   check('A1 Upload sent the whole file', mock.log.includes('POST /jobs'));
+  check('A1 Generate TAB is enabled after a guitar stem exists', await page.locator('[data-testid=studio-tab]').isEnabled());
+  await page.click('[data-testid=studio-tab]');
+  const tabReady = await page.waitForFunction(() => /\d+ notes/.test(document.querySelector('[data-testid=studio-tab-status]')?.textContent ?? ''), { timeout: 60000 }).then(() => true, () => false);
+  const tabText = tabReady ? await text(page, 'studio-tab-status') : (await text(page, 'studio-error').catch(() => 'no status'));
+  check('A1 Generate TAB transcribes the mock guitar stem', tabReady && tabText.includes('guitar stem'), tabText);
+  check('A1 TAB fretboard is shown and positions stay estimates', await page.locator('[data-testid=studio-fretboard]').isVisible() && tabText.includes('estimates'));
+  check('A1 TAB compare modes are offered', await page.locator('[data-testid=studio-compare]').isVisible());
 
   await page.click('[data-testid=studio-stop]');
   await page.click('[data-testid=studio-play]');

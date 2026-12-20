@@ -1,11 +1,20 @@
 import { createStore, useStore } from '../store/createStore';
 import { download } from '../utils/download';
+import { openExternalTab } from '../analysis/analysisStore';
+import { renderTabWav, TabRenderSuperseded } from '../analysis/TabSynthClient';
+import { toAsciiTab, toJson, toMidiFile, toMusicXml, type TabEvent } from '../guitar/TablatureGenerator';
+import { setSettings, settingsStore } from '../store/AppStore';
+import type { AnalyzedNote, AnalysisResult } from '../analysis/OfflineAnalyzer';
 import {
   ACTIVE_STATUSES, BackendClient, BackendError, DEFAULT_BACKEND_URL,
   type BackendHealth, type DeviceInfo, type JobInfo, type ModelInfo, type StemView,
 } from './BackendClient';
 import { applyPreset, defaultTracks, matchPreset, type PresetId, type TrackName, type TrackState } from './StemMixer';
 import { StemPlayer } from './StemPlayer';
+import {
+  analyzeOptionsFromSettings, engineFor, mixAudioBuffer, rmsDb, shiftNotes, sliceSeconds,
+  transcribeBlocked, transcribeSignal, type SourceStem, type TranscribeEngine, type TranscribeMode,
+} from './StemTranscribe';
 
 /**
  * AI Song Studio state (V3 Milestone 1). Kept outside React so a running separation
@@ -40,6 +49,23 @@ export interface StudioState {
   preset: PresetId;
   loadingTracks: TrackName[];
   error: string | null;
+  transcribing: boolean;
+  transcribeProgress: number;
+  transcribeMode: TranscribeMode;
+  transcription: StudioTranscription | null;
+  compare: CompareId;
+}
+
+export type CompareId = 'original' | 'guitar' | 'tab' | 'guitar-tab' | 'backing-tab';
+
+export interface StudioTranscription {
+  tab: TabEvent[];
+  notes: AnalyzedNote[];
+  result: AnalysisResult;
+  sourceStem: SourceStem;
+  engine: TranscribeEngine;
+  range: [number, number] | null;
+  presenceWarning: boolean;
 }
 
 const LS = 'fretboard.studio';
@@ -51,6 +77,7 @@ export const studioStore = createStore<StudioState>({
   backendUrl: saved.backendUrl ?? DEFAULT_BACKEND_URL, backend: 'checking', health: null, backendError: null,
   models: [], diskFree: null, devices: [], model: saved.model ?? 'htdemucs_6s', quality: saved.quality ?? 'balanced', device: saved.device ?? 'auto',
   song: null, upload: null, job: null, views: {}, tracks: [], preset: 'original', loadingTracks: [], error: null,
+  transcribing: false, transcribeProgress: 0, transcribeMode: 'mono', transcription: null, compare: 'original',
 }, (s) => {
   if (typeof localStorage !== 'undefined') localStorage.setItem(LS, JSON.stringify({ backendUrl: s.backendUrl, model: s.model, quality: s.quality, device: s.device }));
 });
@@ -59,6 +86,14 @@ export const useStudio = <S,>(sel: (s: StudioState) => S) => useStore(studioStor
 let client = new BackendClient(studioStore.get().backendUrl);
 let follow: AbortController | null = null;
 let modelPoll: ReturnType<typeof setInterval> | null = null;
+/** bumped when the song or job changes so a late transcription is discarded */
+let transcribeGen = 0;
+
+function dropTranscription(): void {
+  transcribeGen++;
+  player.setAux(null);
+  studioStore.set({ transcription: null, transcribing: false, transcribeProgress: 0, compare: 'original' });
+}
 
 export const player = new StemPlayer(async (name) => {
   const s = studioStore.get();
@@ -131,6 +166,7 @@ export async function openSong(file: File): Promise<void> {
   const err = validateFile(file);
   if (err) { studioStore.set({ error: err }); return; }
   follow?.abort();
+  dropTranscription();
   await player.dispose();
   studioStore.set({
     song: { name: file.name, size: file.size, type: file.type, file, browserDecodable: null, duration: null, sampleRate: null, channels: null },
@@ -163,6 +199,7 @@ export async function separate(): Promise<void> {
   const s = studioStore.get();
   if (!s.song || s.backend !== 'online') return;
   if (s.job && ACTIVE_STATUSES.includes(s.job.status)) return;
+  dropTranscription();
   studioStore.set({ error: null, upload: 0, job: null, views: {} });
   try {
     const job = await client.createJob(s.song.file, s.song.name, { model: s.model, quality: s.quality, device: s.device }, (p) => studioStore.set({ upload: p }));
@@ -223,6 +260,7 @@ export async function deleteSeparation(): Promise<void> {
   const j = studioStore.get().job;
   if (!j) return;
   player.stop();
+  dropTranscription();
   try { await client.cancelJob(j.id); } catch { /* already gone */ }
   await player.dispose();
   const tracks = defaultTracks(['original']);
@@ -231,3 +269,110 @@ export async function deleteSeparation(): Promise<void> {
 }
 
 export function clearError(): void { studioStore.set({ error: null }); }
+
+export function setTranscribeMode(mode: TranscribeMode): void { studioStore.set({ transcribeMode: mode }); }
+
+/** TAB is available after a guitar stem (preferred) or, labelled as mix, from the original file. */
+export function canTranscribe(): boolean {
+  const s = studioStore.get();
+  if (!s.song || s.transcribing) return false;
+  if (s.job?.status === 'done') return s.job.stats?.guitar_presence !== 'absent';
+  return s.song.browserDecodable !== false;
+}
+
+export async function transcribeGuitar(range?: [number, number] | null): Promise<void> {
+  const s0 = studioStore.get();
+  if (!s0.song || s0.transcribing) return;
+  const fromStem = s0.job?.status === 'done' && s0.tracks.some((t) => t.name === 'guitar');
+  if (fromStem && s0.job?.stats?.guitar_presence === 'absent') {
+    studioStore.set({ error: transcribeBlocked('absent', 0) ?? 'No guitar stem to transcribe.' });
+    return;
+  }
+  const g = ++transcribeGen;
+  const mode = s0.transcribeMode;
+  const sourceStem: SourceStem = fromStem ? 'guitar' : 'mix';
+  studioStore.set({ transcribing: true, transcribeProgress: 0, error: null });
+  try {
+    const buf = await player.ensureLoaded(fromStem ? 'guitar' : 'original');
+    if (g !== transcribeGen) return;
+    const mono = mixAudioBuffer(buf);
+    const cut = sliceSeconds(mono, buf.sampleRate, range ?? null);
+    const energy = rmsDb(cut.signal);
+    const blocked = transcribeBlocked(fromStem ? s0.job?.stats?.guitar_presence : undefined, energy);
+    if (blocked) { studioStore.set({ transcribing: false, error: blocked }); return; }
+    const { result, tab } = await transcribeSignal(cut.signal, {
+      ...analyzeOptionsFromSettings(buf.sampleRate, mode, {
+        onProgress: (p) => { if (g === transcribeGen) studioStore.set({ transcribeProgress: p }); },
+        yieldEvery: () => new Promise((r) => setTimeout(r, 0)),
+      }),
+      sourceStem,
+    });
+    if (g !== transcribeGen) return;
+    result.notes = shiftNotes(result.notes, cut.offset);
+    const shifted = tab.map((n) => ({ ...n, start: n.start + cut.offset, audioTime: (n.audioTime ?? n.start) + cut.offset }));
+    const engine = engineFor(mode, settingsStore.get().algorithm);
+    studioStore.set({
+      transcribing: false, transcribeProgress: 1,
+      transcription: {
+        tab: shifted, notes: result.notes, result, sourceStem, engine, range: range ?? null,
+        presenceWarning: fromStem && s0.job?.stats?.guitar_presence === 'weak',
+      },
+    });
+    void renderStudioTabAudio(shifted, g);
+  } catch (e) {
+    if (g !== transcribeGen) return;
+    studioStore.set({ transcribing: false, error: `Transcription failed: ${msg(e)}` });
+  }
+}
+
+async function renderStudioTabAudio(tab: TabEvent[], g: number): Promise<void> {
+  try {
+    const dur = studioStore.get().job?.audio?.duration ?? studioStore.get().song?.duration ?? undefined;
+    const wav = await renderTabWav(tab, { sampleRate: 48000, duration: dur }, 'studio');
+    if (g !== transcribeGen) return;
+    const copy = wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength) as ArrayBuffer;
+    const buf = await player.decodeBytes(copy);
+    if (g !== transcribeGen) return;
+    const compare = studioStore.get().compare;
+    player.setAux(buf, compare === 'tab' || compare === 'guitar-tab' || compare === 'backing-tab' ? 0.9 : 0);
+  } catch (e) {
+    if (e instanceof TabRenderSuperseded || g !== transcribeGen) return;
+    studioStore.set({ error: `Could not render tab audio: ${msg(e)}` });
+  }
+}
+
+export function setCompare(id: CompareId): void {
+  const s = studioStore.get();
+  if (!s.tracks.length) { studioStore.set({ compare: id }); return; }
+  let next = s.tracks;
+  let aux = 0;
+  if (id === 'original') { next = applyPreset(s.tracks, 'original'); aux = 0; }
+  else if (id === 'guitar') { next = applyPreset(s.tracks, s.tracks.some((t) => t.name === 'guitar') ? 'guitar-only' : 'original'); aux = 0; }
+  else if (id === 'tab') { next = s.tracks.map((t) => ({ ...t, muted: true, solo: false })); aux = 1; }
+  else if (id === 'guitar-tab') { next = applyPreset(s.tracks, s.tracks.some((t) => t.name === 'guitar') ? 'guitar-only' : 'original'); aux = 0.85; }
+  else { next = applyPreset(s.tracks, 'guitar-removed'); aux = 0.9; }
+  studioStore.set({ tracks: next, preset: matchPreset(next), compare: id });
+  void player.setTracks(next).catch((e) => studioStore.set({ error: `Could not load a track: ${msg(e)}` }));
+  player.setAuxGain(aux);
+}
+
+export function openStudioTabInEditor(): void {
+  const t = studioStore.get().transcription;
+  if (!t) return;
+  const duration = t.result.duration + (t.range?.[0] ?? 0);
+  openExternalTab(t.tab, `${studioStore.get().song?.name ?? 'song'} — guitar tab (estimated)`, duration);
+  setSettings({ page: 'analyze' });
+}
+
+export function exportStudioTab(kind: 'txt' | 'json' | 'midi' | 'musicxml'): void {
+  const s = studioStore.get();
+  const t = s.transcription;
+  if (!t) return;
+  const tuning = settingsStore.get().tuning;
+  const tempo = 90;
+  const base = (s.song?.name ?? 'song').replace(/\.[^.]+$/, '') + ' - guitar tab (estimated)';
+  if (kind === 'txt') download(`${base}.txt`, toAsciiTab(t.tab, tuning, { tempo }), 'text/plain');
+  else if (kind === 'json') download(`${base}.json`, toJson(t.tab, tuning, tempo), 'application/json');
+  else if (kind === 'midi') download(`${base}.mid`, toMidiFile(t.tab, tempo, tuning.length) as Uint8Array<ArrayBuffer>, 'audio/midi');
+  else download(`${base}.musicxml`, toMusicXml(t.tab, tuning, tempo, base), 'application/vnd.recordare.musicxml+xml');
+}

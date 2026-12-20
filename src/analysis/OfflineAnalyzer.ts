@@ -67,6 +67,10 @@ export interface AnalyzedNote {
   positionScore: number;
   /** id of the simultaneous group (chord) the note belongs to, if any */
   group?: number;
+  /** which stem was analysed (`guitar` after separation, `mix` when there is no stem) */
+  sourceStem?: 'guitar' | 'mix' | string;
+  /** detector that produced the note (`mpm-mono`, `poly`, …) — not a quality claim */
+  engine?: string;
 }
 
 export interface AnalyzedChord {
@@ -296,6 +300,7 @@ export function toTabEvents(notes: AnalyzedNote[]): TabEvent[] {
     confirmed: false, articulation: n.articulation, articulationEstimated: n.articulation !== 'picked', velocity: n.velocity, velocityEstimated: true,
     detectionConfidence: n.confidence, positionScore: n.positionScore, audioTime: n.start, source: 'file' as const,
     ...(n.bendCents >= 30 ? { bendCents: Math.round(n.bendCents) } : {}), ...(n.pitchCents ? { pitchCents: n.pitchCents } : {}),
+    ...(n.sourceStem ? { sourceStem: n.sourceStem } : {}), ...(n.engine ? { engine: n.engine } : {}),
   }));
 }
 

@@ -26,10 +26,16 @@ export class StemPlayer {
   private pausedAt = 0;
   private loopRange: [number, number] | null = null;
   private volume = 1;
+  /** dropped in-flight loads after dispose / a new song (KI-21) */
+  private gen = 0;
+  private endTimer: ReturnType<typeof setTimeout> | null = null;
+  private aux: { buffer: AudioBuffer; gain: GainNode; src: AudioBufferSourceNode | null } | null = null;
+  private auxGain = 0;
   private readonly loader: BufferLoader;
   playing = false;
   duration = 0;
   onLoadingChange?: (names: TrackName[]) => void;
+  onEnded?: () => void;
 
   constructor(loader: BufferLoader) { this.loader = loader; }
 
@@ -45,13 +51,51 @@ export class StemPlayer {
 
   get loadedTracks(): TrackName[] { return [...this.buffers.keys()]; }
 
+  /** Already-decoded buffer, or null if this track has not been heard yet. */
+  getBuffer(name: TrackName): AudioBuffer | undefined { return this.buffers.get(name); }
+
+  async ensureLoaded(name: TrackName): Promise<AudioBuffer> { return this.load(name); }
+
+  async decodeBytes(bytes: ArrayBuffer): Promise<AudioBuffer> {
+    return this.ensureCtx().decodeAudioData(bytes);
+  }
+
+  /**
+   * Extra buffer (generated TAB audio) on the same clock as the stems. Gain 0 = silent
+   * but ready; null removes it. Seeking / looping restarts it with the stems.
+   */
+  setAux(buffer: AudioBuffer | null, gain = 0): void {
+    if (this.aux?.src) { try { this.aux.src.stop(); } catch { /* already stopped */ } this.aux.src.disconnect(); this.aux.src = null; }
+    if (!buffer) { this.aux = null; this.auxGain = 0; return; }
+    const ctx = this.ensureCtx();
+    if (!this.aux) {
+      const g = ctx.createGain();
+      g.connect(this.master!);
+      this.aux = { buffer, gain: g, src: null };
+    } else {
+      this.aux.buffer = buffer;
+    }
+    this.auxGain = gain;
+    this.aux.gain.gain.value = gain;
+    if (this.playing) this.restart(this.position());
+  }
+
+  setAuxGain(gain: number): void {
+    this.auxGain = gain;
+    if (this.aux && this.ctx) this.aux.gain.gain.setTargetAtTime(gain, this.ctx.currentTime, 0.01);
+  }
+
   private async load(name: TrackName): Promise<AudioBuffer> {
     const have = this.buffers.get(name);
     if (have) return have;
+    const g = this.gen;
     let p = this.loading.get(name);
     if (!p) {
       const ctx = this.ensureCtx();
-      p = this.loader(name).then((ab) => ctx.decodeAudioData(ab)).then((b) => {
+      p = this.loader(name).then(async (ab) => {
+        if (g !== this.gen) throw new DOMException('aborted', 'AbortError');
+        const b = await ctx.decodeAudioData(ab);
+        if (g !== this.gen) throw new DOMException('aborted', 'AbortError');
         this.buffers.set(name, b);
         this.duration = Math.max(this.duration, b.duration);
         return b;
@@ -110,9 +154,11 @@ export class StemPlayer {
   }
 
   private stopSources(): void {
+    if (this.endTimer) { clearTimeout(this.endTimer); this.endTimer = null; }
     for (const c of this.chains.values()) {
       if (c.src) { c.src.onended = null; try { c.src.stop(); } catch { /* already stopped */ } c.src.disconnect(); c.src = null; }
     }
+    if (this.aux?.src) { try { this.aux.src.stop(); } catch { /* already stopped */ } this.aux.src.disconnect(); this.aux.src = null; }
   }
 
   private restart(offset: number): void {
@@ -143,9 +189,28 @@ export class StemPlayer {
       src.start(when, at);
       c.src = src;
     }
+    if (this.aux) {
+      this.aux.gain.gain.value = this.auxGain;
+      const src = ctx.createBufferSource();
+      src.buffer = this.aux.buffer;
+      if (l) { src.loop = true; src.loopStart = l[0]; src.loopEnd = l[1]; }
+      src.connect(this.aux.gain);
+      src.start(when, at);
+      this.aux.src = src;
+    }
     this.startCtxTime = when;
     this.startOffset = at;
     this.playing = true;
+    if (!l && this.duration > 0) {
+      const left = Math.max(0, this.duration - at);
+      this.endTimer = setTimeout(() => {
+        if (!this.playing) return;
+        this.stopSources();
+        this.playing = false;
+        this.pausedAt = this.duration;
+        this.onEnded?.();
+      }, (left + 0.05) * 1000);
+    }
   }
 
   pause(): void { this.pausedAt = this.position(); this.stopSources(); this.playing = false; }
@@ -158,10 +223,14 @@ export class StemPlayer {
 
   /** Release every buffer and the audio context (new song / page cleanup). */
   async dispose(): Promise<void> {
+    this.gen++;
     this.stopSources();
     this.playing = false;
     this.buffers.clear();
+    this.loading.clear();
     this.chains.clear();
+    this.aux = null;
+    this.auxGain = 0;
     this.pausedAt = 0;
     this.duration = 0;
     const c = this.ctx;

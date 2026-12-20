@@ -1,25 +1,36 @@
-import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Cpu, Download, FileAudio, FastForward, HardDriveDownload, Pause, Play, RefreshCw, Repeat, Rewind, Scissors, Square, Trash2, Volume2, X } from 'lucide-react';
-import { Badge, Button, Panel, Select, Slider, Stat } from '../components/ui';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Cpu, Download, FileAudio, FastForward, HardDriveDownload, Pause, Pencil, Play, RefreshCw, Repeat, Rewind, Scissors, Square, Trash2, Volume2, X } from 'lucide-react';
+import { Badge, Button, Panel, Segmented, Select, Slider, Stat } from '../components/ui';
 import { Spectrogram, StudioWaveform } from '../components/StudioWaveform';
+import { FretboardView } from '../components/FretboardView';
+import { AsciiTab } from '../components/AsciiTab';
+import { KeyHarmonySuggest } from '../components/KeyHarmonySuggest';
 import {
-  ACCEPT, cancelModelDownload, cancelSeparation, checkBackend, choosePreset, clearError, deleteModel, deleteSeparation, downloadModel,
-  downloadStem, openSong, player, retrySeparation, separate, setBackendUrl, setOptions, setTrack, studioStore, useStudio,
+  ACCEPT, canTranscribe, cancelModelDownload, cancelSeparation, checkBackend, choosePreset, clearError, deleteModel, deleteSeparation,
+  downloadModel, downloadStem, exportStudioTab, openSong, openStudioTabInEditor, player, retrySeparation, separate, setBackendUrl,
+  setCompare, setOptions, setTrack, setTranscribeMode, studioStore, transcribeGuitar, useStudio, type CompareId,
 } from '../studio/studioStore';
 import { ACTIVE_STATUSES } from '../studio/BackendClient';
 import { PRESETS, TRACK_COLOR, TRACK_LABEL } from '../studio/StemMixer';
+import { buildRingIndex, soundingAt } from '../guitar/TabTiming';
+import { histogramFromNotes } from '../theory/KeyDetector';
+import { useSettings, type ActiveNote } from '../store/AppStore';
+import type { TabEvent } from '../guitar/TablatureGenerator';
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${Math.floor(t % 60).toString().padStart(2, '0')}`;
+const NO_TAB: TabEvent[] = [];
 const mb = (b: number | null | undefined) => (b == null ? '–' : `${(b / 1024 / 1024).toFixed(1)} MB`);
 
 /**
  * AI Song Studio (V3, Milestone 1): open a complete mixed song, separate it into
  * instrument stems with the optional local AI backend, and listen to / compare the
  * estimated guitar stem against the original on one synchronised transport.
- * Transcription, tab and fretboard sync arrive in Milestone 2.
+ * Generate guitar TAB runs the V2 offline analyser on the guitar stem (or the mix
+ * if there is no stem) and lights the fretboard from estimated positions.
  */
 export function SongStudioPage() {
   const s = useStudio((x) => x);
+  const tuning = useSettings((x) => x.tuning);
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [loop, setLoop] = useState<[number, number] | null>(null);
@@ -30,7 +41,7 @@ export function SongStudioPage() {
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => { if (studioStore.get().backend === 'checking') void checkBackend(); }, []);
-  useEffect(() => () => player.pause(), []);
+  useEffect(() => { player.onEnded = () => setPlaying(false); return () => { player.onEnded = undefined; player.pause(); }; }, []);
   useEffect(() => {
     if (!playing) return;
     let raf = 0;
@@ -53,6 +64,24 @@ export function SongStudioPage() {
   const onFile = (f: File | undefined) => { if (f) { setPlaying(false); setTime(0); setLoop(null); void openSong(f); } };
   const canSeparate = s.backend === 'online' && !!s.song && !!model?.installed && !running && s.upload === null;
   const mode = s.backend === 'online' ? 'Local AI mode' : 'Browser-only mode';
+  const tab = s.transcription?.tab ?? NO_TAB;
+  const ringIndex = useMemo(() => buildRingIndex(tab), [tab]);
+  const byId = useMemo(() => new Map(tab.map((n) => [n.id, n])), [tab]);
+  const soundingKey = useMemo(() => soundingAt(ringIndex, time).map((n) => n.id).join(','), [ringIndex, time]);
+  const soundingIds = useMemo(() => new Set(soundingKey ? soundingKey.split(',').map(Number) : []), [soundingKey]);
+  const sounding = useMemo<ActiveNote[]>(
+    () => [...soundingIds].flatMap((id) => byId.get(id) ?? []).map((n) => ({
+      id: n.id, midi: n.midi, freq: 0, cents: 0, confidence: n.detectionConfidence ?? 1, start: 0, source: 'live' as const,
+      ...(n.confirmed ? { string: n.string, fret: n.fret } : {}),
+      velocity: n.velocity,
+      estimate: { string: n.string, fret: n.fret, probability: n.positionScore ?? 0.5, alternatives: [] },
+    })),
+    [soundingIds, byId],
+  );
+  const keyHist = useMemo(
+    () => histogramFromNotes(tab.map((n) => ({ midi: n.midi, weight: Math.max(0.05, n.duration || 0.25) }))),
+    [tab],
+  );
 
   return (
     <div className="grid gap-3" data-testid="studio-page"
@@ -75,14 +104,19 @@ export function SongStudioPage() {
         </Button>
         {running && <Button variant="danger" onClick={() => void cancelSeparation()} testId="studio-cancel"><X size={15} /> Cancel</Button>}
         {job && (job.status === 'failed' || job.status === 'cancelled') && <Button onClick={() => void retrySeparation()} testId="studio-retry"><RefreshCw size={15} /> Retry</Button>}
-        <Button disabled title="Milestone 2: guitar transcription" testId="studio-tab"><span>Generate guitar TAB</span><Badge>next milestone</Badge></Button>
+        <div className="w-36"><Select ariaLabel="Transcription mode" testId="studio-tab-mode" value={s.transcribeMode} onChange={(v) => setTranscribeMode(v as 'mono' | 'poly' | 'auto')}
+          options={[{ value: 'mono', label: 'Lead (single-note)' }, { value: 'poly', label: 'Chords / rhythm' }, { value: 'auto', label: 'Auto (experimental)' }]} /></div>
+        <Button variant="primary" disabled={!canTranscribe()} onClick={() => void transcribeGuitar(loopOn && loop ? loop : null)} testId="studio-tab"
+          title={s.job?.stats?.guitar_presence === 'absent' ? 'The guitar stem looks empty' : !s.song ? 'Open a song first' : s.job?.status === 'done' ? 'Transcribe the guitar stem' : 'Transcribe the mix (no guitar stem yet)'}>
+          Generate guitar TAB
+        </Button>
         <span className="ml-auto text-xs text-zinc-400" data-testid="studio-status">
           {s.upload !== null ? `Uploading ${Math.round(s.upload * 100)}%` : job ? `${job.stage}${running && job.status === 'separating' ? ` ${Math.round(job.progress * 100)}%` : ''}` : s.song ? 'Ready' : 'No song'}
         </span>
       </div>
-      {(running || s.upload !== null) && (
-        <div className="h-1.5 overflow-hidden rounded bg-ink-800" role="progressbar" aria-valuenow={Math.round((s.upload ?? job?.progress ?? 0) * 100)} aria-valuemin={0} aria-valuemax={100}>
-          <div className="h-full bg-emerald-400 transition-[width]" style={{ width: `${(s.upload ?? job?.progress ?? 0) * 100}%` }} data-testid="studio-progress" />
+      {(running || s.upload !== null || s.transcribing) && (
+        <div className="h-1.5 overflow-hidden rounded bg-ink-800" role="progressbar" aria-valuenow={Math.round((s.transcribing ? s.transcribeProgress : (s.upload ?? job?.progress ?? 0)) * 100)} aria-valuemin={0} aria-valuemax={100}>
+          <div className="h-full bg-emerald-400 transition-[width]" style={{ width: `${(s.transcribing ? s.transcribeProgress : (s.upload ?? job?.progress ?? 0)) * 100}%` }} data-testid={s.transcribing ? 'studio-tab-progress' : 'studio-progress'} />
         </div>
       )}
       {s.error && (
@@ -163,6 +197,33 @@ export function SongStudioPage() {
               <p className="mt-1 text-[11px] text-zinc-500">Look for drum hits (vertical lines), vocal formants and bass below ~80 Hz: they show what leaked into the guitar stem.</p>
             </Panel>
           )}
+          {(s.transcription || s.transcribing) && (
+            <Panel title="Guitar tablature" testId="studio-tab-panel" right={<Badge tone="amber">estimated positions</Badge>}>
+              {s.transcribing && <p className="text-xs text-zinc-400" data-testid="studio-tab-status">Transcribing… {Math.round(s.transcribeProgress * 100)}%</p>}
+              {s.transcription && (
+                <div className="grid gap-2">
+                  <p className="text-xs text-zinc-400" data-testid="studio-tab-status">
+                    {s.transcription.tab.length} notes from the {s.transcription.sourceStem === 'guitar' ? 'guitar stem' : 'mix (no guitar stem)'} · {s.transcription.engine}
+                    {s.transcription.range ? ` · ${fmt(s.transcription.range[0])}–${fmt(s.transcription.range[1])}` : ' · full song'}
+                    {s.transcription.presenceWarning ? ' · guitar presence was weak' : ''}
+                    . Positions and techniques from audio are estimates, not confirmed fingerings.
+                  </p>
+                  <FretboardView testId="studio-fretboard" hideLive extraActive={sounding} modeOverride="smart" toolbar={false} />
+                  <AsciiTab tab={s.transcription.tab} tuning={tuning} tempo={90} playing={soundingIds} testId="studio-ascii" />
+                  {s.transcription.tab.length >= 4 && (
+                    <KeyHarmonySuggest histogram={keyHist} sourceLabel="transcribed notes (duration-weighted)" testId="studio-key-suggest" showProgressions={false} />
+                  )}
+                  <div className="flex flex-wrap gap-1">
+                    <Button className="!py-1" onClick={() => openStudioTabInEditor()} testId="studio-open-editor"><Pencil size={12} /> Edit in tab editor</Button>
+                    <Button className="!py-1" onClick={() => exportStudioTab('txt')} testId="studio-export-txt">TXT</Button>
+                    <Button className="!py-1" onClick={() => exportStudioTab('json')}>JSON</Button>
+                    <Button className="!py-1" onClick={() => exportStudioTab('midi')} testId="studio-export-midi">MIDI</Button>
+                    <Button className="!py-1" onClick={() => exportStudioTab('musicxml')} testId="studio-export-xml">MusicXML</Button>
+                  </div>
+                </div>
+              )}
+            </Panel>
+          )}
         </div>
 
         {/* right panel */}
@@ -214,6 +275,16 @@ export function SongStudioPage() {
           <Button onClick={() => choosePreset(s.preset === 'guitar-only' ? 'original' : 'guitar-only')} testId="studio-ab" title="Switch between the original and the guitar stem at the same position">
             A/B: {s.preset === 'guitar-only' ? 'Guitar' : s.preset === 'original' ? 'Original' : 'Custom'}
           </Button>
+        )}
+        {s.transcription && (
+          <Segmented testId="studio-compare" size="sm" value={s.compare} onChange={(v) => setCompare(v as CompareId)}
+            options={[
+              { value: 'original', label: 'Original' },
+              { value: 'guitar', label: 'Guitar' },
+              { value: 'tab', label: 'TAB' },
+              { value: 'guitar-tab', label: 'Guitar+TAB' },
+              { value: 'backing-tab', label: 'Backing+TAB' },
+            ]} />
         )}
         <span className="ml-auto inline-flex items-center gap-1 text-xs text-zinc-400"><Volume2 size={14} /><div className="w-24"><Slider value={vol} min={0} max={1} step={0.01} onChange={setVol} ariaLabel="Master volume" /></div></span>
         <span className="text-[11px] text-zinc-500" title="Pitch-preserving slow-down arrives with the practice tools">speed 100%</span>

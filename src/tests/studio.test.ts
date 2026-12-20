@@ -171,4 +171,49 @@ describe('stem player (shared transport)', () => {
     expect(p.position()).toBe(20);
     vi.unstubAllGlobals();
   });
+
+  it('dispose drops an in-flight load so the old song cannot play as the new one (KI-21)', async () => {
+    vi.stubGlobal('AudioContext', FakeCtx);
+    let resolveFirst!: (b: ArrayBuffer) => void;
+    const first = new Promise<ArrayBuffer>((r) => { resolveFirst = r; });
+    let n = 0;
+    const p = new StemPlayer(async () => { n++; return n === 1 ? first : new ArrayBuffer(50); });
+    await p.setTracks(defaultTracks(['original']));
+    const play1 = p.play();
+    for (let i = 0; i < 20 && n === 0; i++) await Promise.resolve();
+    expect(n).toBe(1);
+    await p.dispose();
+    await p.setTracks(defaultTracks(['original']));
+    await p.play();
+    resolveFirst(new ArrayBuffer(999));
+    await play1.then(() => { throw new Error('old play should not succeed'); }, () => undefined);
+    expect([...p.loadedTracks]).toEqual(['original']);
+    expect(FakeCtx.last.decoded).toBe(1);
+    vi.unstubAllGlobals();
+  });
+
+  it('playing becomes false after the song ends (KI-21)', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('AudioContext', FakeCtx);
+    const p = new StemPlayer(async () => new ArrayBuffer(2));
+    await p.setTracks(defaultTracks(['original']));
+    await p.play(0);
+    expect(p.playing).toBe(true);
+    vi.advanceTimersByTime(2100);
+    expect(p.playing).toBe(false);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('aux tab buffer starts on the same clock as the stems', async () => {
+    vi.stubGlobal('AudioContext', FakeCtx);
+    const p = new StemPlayer(async () => new ArrayBuffer(80));
+    await p.setTracks(defaultTracks(['original']));
+    p.setAux({ duration: 80 } as AudioBuffer, 0.9);
+    await p.play(10);
+    const live = FakeCtx.last.sources.filter((s) => !s.stopped);
+    expect(live.length).toBe(2);
+    expect(new Set(live.map((s) => s.started!.join(','))).size).toBe(1);
+    vi.unstubAllGlobals();
+  });
 });
