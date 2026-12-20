@@ -37,6 +37,8 @@ export type MidiPort = Pick<MidiEngine, 'init' | 'select' | 'detach' | 'dispose'
 
 /** Maximum automatic engine restarts per minute before giving up and showing the error. */
 const MAX_RECOVERIES_PER_MIN = 2;
+/** MIDI pitch-bend store flush interval (KI-26). High-rate bends go through `fast` first. */
+export const MIDI_BEND_FLUSH_MS = 50;
 
 /** High-rate values read by meters via requestAnimationFrame (no React re-render). */
 export const fast = {
@@ -82,6 +84,9 @@ class Controller {
   private midiActive = new Map<string, number>(); // `${ch}:${note}` → id
   private cleanupTimer: ReturnType<typeof setInterval> | null = null;
   private recoveryTimes: number[] = [];
+  private midiBendTimer: ReturnType<typeof setTimeout> | null = null;
+  private midiBendFlushAt = 0;
+  private midiBendPending: { cents: number; channel: number } | null = null;
   private unsubscribeSettings: () => void;
   private lostDeviceId: string | null = null;
   private lastPolyPush = 0;
@@ -252,6 +257,9 @@ class Controller {
     const eng = this.engine;
     this.engine = null;
     this.midi?.detach();
+    if (this.midiBendTimer) clearTimeout(this.midiBendTimer);
+    this.midiBendTimer = null;
+    this.midiBendPending = null;
     this.releaseAll();
     this.pendingTones = [];
     Object.assign(fast, { rms: 0, peak: 0, clipping: false, gateOpen: false, freq: 0, clarity: 0, confidence: 0, midi: null, bendCents: 0 });
@@ -670,6 +678,22 @@ class Controller {
     liveStore.set({ error: null, status: `MIDI detection · reconnected to ${name}` });
   }
 
+  /** Coalesce MIDI pitch-bend into one store update + overlay broadcast (KI-26). */
+  private flushMidiBend(): void {
+    const pending = this.midiBendPending;
+    if (!pending) return;
+    this.midiBendPending = null;
+    this.midiBendFlushAt = performance.now();
+    const { cents, channel } = pending;
+    const ids = new Set([...this.midiActive].filter(([k]) => k.startsWith(`${channel}:`)).map(([, id]) => id));
+    const t = this.technique.update(performance.now() / 1000, cents);
+    liveStore.set((l) => ({
+      activeNotes: l.activeNotes.map((a) => (a.source === 'midi' && ids.has(a.id) ? { ...a, cents } : a)),
+      technique: t,
+    }));
+    this.broadcast();
+  }
+
   /** Public for tests: route one MIDI message through the same gate as live input. */
   onMidi(e: MidiNoteEvent): void {
     const st = liveStore.get().input;
@@ -715,10 +739,17 @@ class Controller {
       this.addActive(n, 'picked');
     } else if (e.type === 'bend') {
       const cents = (e.bendSemis ?? 0) * 100;
-      const ids = new Set([...this.midiActive].filter(([k]) => k.startsWith(`${e.channel}:`)).map(([, id]) => id));
-      liveStore.set((l) => ({ activeNotes: l.activeNotes.map((a) => (a.source === 'midi' && ids.has(a.id) ? { ...a, cents } : a)) }));
-      const t = this.technique.update(performance.now() / 1000, cents);
-      liveStore.set({ technique: t });
+      fast.bendCents = cents;
+      fast.cents = cents;
+      this.midiBendPending = { cents, channel: e.channel };
+      const now = performance.now();
+      if (now - this.midiBendFlushAt >= MIDI_BEND_FLUSH_MS) this.flushMidiBend();
+      else if (!this.midiBendTimer) {
+        this.midiBendTimer = setTimeout(() => {
+          this.midiBendTimer = null;
+          this.flushMidiBend();
+        }, MIDI_BEND_FLUSH_MS - (now - this.midiBendFlushAt));
+      }
     }
   }
 

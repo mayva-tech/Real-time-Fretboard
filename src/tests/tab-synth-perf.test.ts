@@ -10,7 +10,7 @@ function referenceCents(n: TabEvent, t: number, prevMidi: number | null): number
   const art = n.articulation ?? 'picked';
   const c = n.pitchCents;
   const span = c?.length ? Math.max(...c) - Math.min(...c) : 0;
-  const useContour = !!c?.length && !((art === 'bend' && Math.max(...c) < 60) || (art === 'vibrato' && span < 30));
+  const useContour = (art === 'bend' || art === 'vibrato' || art === 'slide') && !!c?.length && !((art === 'bend' && Math.max(...c) < 60) || (art === 'vibrato' && span < 30));
   let cents = useContour ? contourAt(c!, t) : 0;
   if (!useContour) {
     if (art === 'vibrato') cents = 30 * Math.min(1, t / 0.15) * Math.sin(2 * Math.PI * 5.5 * t);

@@ -80,6 +80,14 @@ describe('tablature editing and export (§30)', () => {
     expect((xml.match(/<chord\/>/g) ?? []).length).toBe(1);
     expect(xml).toContain('<string>5</string><fret>3</fret>');
     expect(xml).toContain('<hammer-on type="start">H</hammer-on>');
+    // KI-30: start lives on the previous note on the same string, stop on the destination
+    const legato = [ev(10, 0, 2, 7, 0.5), ev(11, 0.5, 2, 9, 0.5, 'hammer-on')];
+    const lx = toMusicXml(legato, STD, 60);
+    const notes = lx.split('<note>').slice(1).filter((n) => !n.includes('<rest/>'));
+    expect(notes[0]).toContain('<hammer-on type="start">H</hammer-on>');
+    expect(notes[0]).not.toContain('type="stop"');
+    expect(notes[1]).toContain('<hammer-on type="stop"/>');
+    expect(notes[1]).not.toContain('type="start"');
     for (const m of xml.split('<measure ').slice(1)) {
       const notes = m.split('<note>').slice(1);
       const total = notes.filter((n) => !n.startsWith('<chord/>')).reduce((a, n) => a + Number(/<duration>(\d+)</.exec(n)![1]), 0);

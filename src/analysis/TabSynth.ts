@@ -29,6 +29,7 @@ export interface TabSynthOptions {
 }
 
 const LEGATO = new Set(['hammer-on', 'pull-off', 'slide', 'legato']);
+const PITCH_MOVING = new Set(['bend', 'vibrato', 'slide']);
 const VIB_HZ = 5.5, VIB_CENTS = 30;
 
 /**
@@ -41,8 +42,8 @@ export function techniqueCurve(n: TabEvent, prevMidi: number | null): (t: number
   let max = -Infinity, min = Infinity;
   if (c) for (const v of c) { if (v > max) max = v; if (v < min) min = v; }
   const span = c?.length ? max - min : 0;
-  // the measured contour wins unless the tab names a technique the contour does not show
-  const useContour = !!c?.length && !((art === 'bend' && max < 60) || (art === 'vibrato' && span < 30));
+  // contour only for pitch-moving articulations (a bend edited to "picked" must play unbent, KI-29)
+  const useContour = PITCH_MOVING.has(art) && !!c?.length && !((art === 'bend' && max < 60) || (art === 'vibrato' && span < 30));
   const target = n.bendCents && n.bendCents >= 60 ? n.bendCents : 200;
   const slide = art === 'slide' && (!useContour || Math.abs(c![0]) < 30);
   const from = ((prevMidi ?? n.midi - 2) - n.midi) * 100;
@@ -115,7 +116,7 @@ export function renderTab(tab: TabEvent[], o: TabSynthOptions): Float32Array {
     if (art === 'harmonic') tone = harmonicTone(freq, sr, ring + 0.03, amp * 0.8);
     else {
       const bright = muted ? 0.08 : legato ? 0.15 : 0.55;
-      const hasPitch = !!n.pitchCents?.length || art === 'vibrato' || art === 'bend' || art === 'slide';
+      const hasPitch = PITCH_MOVING.has(art);
       // a bend reads the string faster: give the source enough length for +5 semitones
       const src = synthPluck(freq, sr, hasPitch ? (ring + 0.03) * 1.35 : ring + 0.03, amp, n.id + 1, bright);
       tone = hasPitch ? bentTone(src, len, sr, techniqueCurve(n, prevMidi)) : src;

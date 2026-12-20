@@ -73,7 +73,7 @@ Do not restart completed phases. Continue from `FINAL_COMPLETION_TRACKER.md`.
 
 1. Monophonic detection weaknesses in BENCHMARKS.md (string-skip duplicates, octave errors) — only with
    `npm run bench` against the recorded fast-solo F1; do not weaken assertions.
-2. **KI-26 / KI-27** MIDI pitch-bend store spam and replug-while-stopped.
+2. **KI-31** vision asset integrity; **KI-20** studio memory (deferred — fights A/B).
 3. Physical guitar pass: `PHYSICAL_GUITAR_CHECKLIST.md` (needs the owner and a guitar).
 4. Push / merge to `main` only when the owner names the destination.
 

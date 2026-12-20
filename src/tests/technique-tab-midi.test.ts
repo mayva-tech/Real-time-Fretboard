@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { analyseVibrato, classifyBend, TechniqueDetector } from '../guitar/TechniqueDetector';
 import { toAsciiTab, toJson, toMidiFile, type TabEvent } from '../guitar/TablatureGenerator';
 import { MidiEngine, type MidiNoteEvent } from '../midi/MidiEngine';
@@ -79,5 +79,53 @@ describe('Web MIDI input', () => {
     expect(got[1].string).toBe(0);
     expect(got[3].bendSemis).toBeCloseTo(1, 1);
     expect(MidiEngine.supported).toBe(false); // node: graceful fallback path
+  });
+});
+
+describe('MIDI attach lifecycle (KI-27)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function fakeAccess() {
+    const port = {
+      id: 'g',
+      name: 'Fake',
+      type: 'input' as const,
+      state: 'connected',
+      onmidimessage: null as ((m: unknown) => void) | null,
+    };
+    const access = {
+      inputs: new Map([['g', port]]),
+      onstatechange: null as ((e: { port: typeof port }) => void) | null,
+    };
+    vi.stubGlobal('navigator', { requestMIDIAccess: async () => access });
+    return { port, access };
+  }
+
+  it('select → detach → replug does not re-attach', async () => {
+    const { port, access } = fakeAccess();
+    const m = new MidiEngine([1, 2, 3, 4, 5, 6]);
+    await m.init();
+    expect(m.select('g')).toBe(true);
+    expect(m.attached).toBe(true);
+    m.detach();
+    expect(m.attached).toBe(false);
+    port.state = 'disconnected';
+    access.onstatechange?.({ port });
+    port.state = 'connected';
+    access.onstatechange?.({ port });
+    expect(m.attached).toBe(false);
+  });
+
+  it('replug while still selected re-attaches', async () => {
+    const { port, access } = fakeAccess();
+    const m = new MidiEngine([1, 2, 3, 4, 5, 6]);
+    await m.init();
+    expect(m.select('g')).toBe(true);
+    port.state = 'disconnected';
+    access.onstatechange?.({ port });
+    expect(m.attached).toBe(false);
+    port.state = 'connected';
+    access.onstatechange?.({ port });
+    expect(m.attached).toBe(true);
   });
 });

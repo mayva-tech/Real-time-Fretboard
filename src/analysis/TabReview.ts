@@ -223,10 +223,27 @@ function rise(map: PitchMap, rows: Float32Array[], m: number, start: number, end
 
 type Proposal = { midi: number; kind: 'octave' | 'semitone' } | 'remove' | null;
 
+/** Bends/vibrato/slides move pitch; reviewing the written midi/length would truncate or double-bend (KI-28). */
+export function hasExpressivePitch(n: TabEvent): boolean {
+  const art = n.articulation ?? 'picked';
+  if (art === 'bend' || art === 'vibrato' || art === 'slide') return true;
+  if ((n.bendCents ?? 0) >= 30) return true;
+  const c = n.pitchCents;
+  if (!c || c.length < 4) return false;
+  let max = -Infinity, min = Infinity;
+  for (const v of c) { if (v > max) max = v; if (v < min) min = v; }
+  return max - min >= 40;
+}
+
 function propose(map: PitchMap, n: TabEvent, done: Set<string>, lo: number, hi: number): Proposal {
   const end = n.start + Math.max(n.duration, 0.1);
   const e = evidence(map, n.midi, n.start, end);
   const m = n.midi;
+  // Bends still get deleted if they never sound; they must not be retuned (that double-bends playback).
+  if (hasExpressivePitch(n)) {
+    if (!heard(e) && e.during < 1.3 * (e.before + 1e-9)) return 'remove';
+    return null;
+  }
   const inRange = (x: number) => x >= lo && x <= hi;
   if (!done.has('octave')) {
     const [i0, i1] = frameRange(map, n.start + 0.03, Math.max(n.start + 0.09, Math.min(end, n.start + 0.22)));
@@ -313,7 +330,7 @@ export function reviewTab(map: PitchMap, input: TabEvent[], o: ReviewOptions): R
     // lengths: how long each pitch rings in the recording, cut by the next note on the same string
     for (let i = 0; i < next.length; i++) {
       const n = next[i];
-      if (n.confirmed || n.edited) continue;
+      if (n.confirmed || n.edited || hasExpressivePitch(n)) continue;
       let stop = Infinity;
       for (let j = i + 1; j < next.length; j++) if (next[j].string === n.string) { stop = next[j].start - n.start; break; }
       const len = ringLength(map, n, stop);

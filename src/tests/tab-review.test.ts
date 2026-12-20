@@ -97,4 +97,31 @@ describe('tab review against the recording', () => {
     expect(free.tab[0].midi).toBe(57); // the same error is fixed when the note is an estimate
     expect(free.passes.length).toBeGreaterThanOrEqual(2); // a second pass confirms nothing is left to change
   }, 60000);
+  it('leaves bent notes unmoved and long enough to play the contour (KI-28)', async () => {
+    const contour = Array.from({ length: 50 }, (_, i) => Math.min(200, i * 8));
+    const n = ev(1, 0.1, 2, 7, 1.2, { articulation: 'bend', pitchCents: contour, bendCents: 200 });
+    const pcm = renderTab([n], { sampleRate: SR, duration: 1.6 });
+    const map = await buildPitchMap(pcm, SR);
+    const { tab } = reviewTab(map, [n], { tuning: STD, fretCount: 22, capo: 0, span: DEFAULT_HAND_SPAN });
+    expect(tab).toHaveLength(1);
+    expect(tab[0].midi).toBe(n.midi);
+    expect(tab[0].duration).toBeGreaterThanOrEqual(0.8 * n.duration);
+    const played = renderTab(tab, { sampleRate: SR, duration: 1.6 });
+    const s0 = Math.round(1.0 * SR), nn = 2400, lo = Math.round(SR / 900), hi = Math.round(SR / 100);
+    const r: number[] = [];
+    for (let lag = lo; lag <= hi; lag++) {
+      let c = 0, e = 1e-12;
+      for (let i = 0; i < nn; i++) { c += played[s0 + i] * played[s0 + i + lag]; e += played[s0 + i + lag] ** 2; }
+      r.push(c / Math.sqrt(e));
+    }
+    const max = Math.max(...r);
+    let hz = 0;
+    for (let i = 1; i < r.length - 1; i++) if (r[i] >= 0.95 * max && r[i] >= r[i - 1] && r[i] >= r[i + 1]) {
+      const d = (r[i - 1] - r[i + 1]) / (2 * (r[i - 1] - 2 * r[i] + r[i + 1]) || 1);
+      hz = SR / (lo + i + d);
+      break;
+    }
+    const cents = 1200 * Math.log2(hz / midiToFreq(n.midi));
+    expect(Math.abs(cents - 200)).toBeLessThan(35);
+  });
 });

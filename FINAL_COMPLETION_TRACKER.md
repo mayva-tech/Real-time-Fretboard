@@ -82,8 +82,8 @@ No confirmed critical or high issue remains open except KI-14's macOS run (Block
 | KI-23 | Tested | poly window ≥ 170 ms at 44.1/48/96 kHz; cadence ±10 % |
 | KI-24 | Tested | start faults no longer auto-restart; WorkerTimeoutError rejects start() |
 | KI-25 | Tested | bfcache stop+rebroadcast; real pagehide disposes |
-| KI-26, KI-27 | Not started | MIDI |
-| KI-28, KI-29, KI-30 | Not started | tab review / articulation playback / MusicXML |
+| KI-26, KI-27 | Tested | pitch-bend coalesced to 50 ms; replug after Stop stays detached |
+| KI-28, KI-29, KI-30 | Tested | bends skipped in review; picked ignores contour; MusicXML start/stop |
 | KI-31 | Not started | vision asset integrity |
 | KI-32 | Tested (partly) | ignore rules; push still owner-gated |
 | KI-34 | Deferred | no component-test harness yet |

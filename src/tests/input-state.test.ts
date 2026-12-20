@@ -2,7 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   INITIAL_INPUT_STATE, acceptsNote, describeInputState, detectionAllowed, looksLikeUsbInterface, transition, type InputState,
 } from '../store/InputStateMachine';
-import { Controller, controller as appController, type MidiPort } from '../store/LiveController';
+import { Controller, controller as appController, MIDI_BEND_FLUSH_MS, type MidiPort } from '../store/LiveController';
 import { liveStore, settingsStore, DEFAULT_SETTINGS } from '../store/AppStore';
 import type { AudioEngine, EngineConfig, EngineFault, FrameMessage, ChannelInfo } from '../audio/AudioEngine';
 import type { AnalysisFrame } from '../audio/AudioProcessor';
@@ -249,6 +249,21 @@ describe('LiveController with the unified input state', () => {
     await c.start('live');
     midi.send(0x90, 64, 100);
     midi.send(0xe0, 0x00, 0x60); // +4096 of 8192 → half of the range
+    expect(notes()[0].cents).toBeCloseTo(600, 0);
+  });
+
+  it('MIDI pitch-bend coalesces store updates (KI-26)', async () => {
+    settingsStore.set({ detectionMode: 'midi', midiBendRange: 12 });
+    await c.start('live');
+    midi.send(0x90, 64, 100);
+    let n = 0;
+    const unsub = liveStore.subscribe(() => { n++; });
+    for (let i = 0; i < 1000; i++) midi.send(0xe0, 0x00, 0x50);
+    midi.send(0xe0, 0x00, 0x60);
+    expect(n).toBeLessThanOrEqual(2);
+    await new Promise((r) => setTimeout(r, MIDI_BEND_FLUSH_MS + 30));
+    expect(n).toBeLessThanOrEqual(3);
+    unsub();
     expect(notes()[0].cents).toBeCloseTo(600, 0);
   });
 

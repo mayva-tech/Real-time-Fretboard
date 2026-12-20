@@ -30,6 +30,8 @@ export class MidiEngine {
   onReconnected: ((name: string) => void) | null = null;
   private selectedId: string | null = null;
   private lost = false;
+  /** true after select(), false after detach() — replug must not attach when the user stopped (KI-27). */
+  private wantAttached = false;
 
   constructor(channelMap: number[]) {
     this.channelMap = channelMap;
@@ -53,6 +55,7 @@ export class MidiEngine {
         this.onDisconnected?.(port.name ?? port.id);
       } else if (port.state === 'connected' && this.lost) {
         this.lost = false;
+        if (!this.wantAttached) return;
         this.select(port.id);
         this.onReconnected?.(port.name ?? port.id);
       }
@@ -66,7 +69,8 @@ export class MidiEngine {
   }
 
   select(id: string): boolean {
-    this.detach();
+    this.releasePort();
+    this.wantAttached = true;
     if (!this.access) return false;
     const inp = this.access.inputs.get(id) ?? [...this.access.inputs.values()][0];
     if (!inp) return false;
@@ -79,6 +83,11 @@ export class MidiEngine {
 
   /** Stop listening to the selected input (MIDI access stays open so the device list keeps updating). */
   detach(): void {
+    this.wantAttached = false;
+    this.releasePort();
+  }
+
+  private releasePort(): void {
     if (this.input) this.input.onmidimessage = null;
     this.input = null;
   }

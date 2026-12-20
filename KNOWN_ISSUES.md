@@ -44,11 +44,11 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 | KI-23 | Medium | Audio | Polyphonic window is a fixed sample count (rate-dependent) | **fixed** |
 | KI-24 | Medium | Audio | Start-up failure triggers auto-restart loop | **fixed** |
 | KI-25 | Medium | Lifecycle | `pagehide` permanently disposes controller (bfcache) | **fixed** |
-| KI-26 | Medium | MIDI | Each pitch-bend message causes two store updates | open |
-| KI-27 | Medium | MIDI | Replugged device re-attaches even when MIDI is stopped | open |
-| KI-28 | Medium | Tab review (V2 tip) | Tab review is bend-unaware (cut durations, double bends) | open |
-| KI-29 | Medium | Tab playback (V2 tip) | Changing articulation does not change playback | open |
-| KI-30 | Medium | Export | MusicXML hammer-on/pull-off/slide start/stop on the wrong note | open |
+| KI-26 | Medium | MIDI | Each pitch-bend message causes two store updates | **fixed** |
+| KI-27 | Medium | MIDI | Replugged device re-attaches even when MIDI is stopped | **fixed** |
+| KI-28 | Medium | Tab review (V2 tip) | Tab review is bend-unaware (cut durations, double bends) | **fixed** |
+| KI-29 | Medium | Tab playback (V2 tip) | Changing articulation does not change playback | **fixed** |
+| KI-30 | Medium | Export | MusicXML hammer-on/pull-off/slide start/stop on the wrong note | **fixed** |
 | KI-31 | Medium | Build | Vision assets downloaded without integrity check; silent offline skip | open |
 | KI-32 | Medium | Git | `.gitignore` misses `*.zip`, `.env*`; no `.gitattributes`; branch state | **fixed (partly)** (3173d89): ignore rules + `.gitattributes`; branches await push decision |
 | KI-34 | Medium | Tooling | No hook-dependency lint, no component tests | open |
@@ -315,6 +315,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Root cause:** each bend maps all active notes into a new array via `liveStore.set` and then sets `technique` (violates "high-rate values through `fast` + rAF"); overlay never sees bends.
 - **Fix:** write cents to `fast`; flush to the store ≤ every 50 ms in one `set`.
 - **Regression test:** 1000 synchronous bends → subscriber notifications bounded by a small constant; final cents equal the last bend.
+- **Resolution:** first bend in a 50 ms window flushes immediately; later bends coalesce. Overlay `broadcast()` runs on the flush so OBS sees cents. Test: `MIDI pitch-bend coalesces store updates (KI-26)` in `input-state.test.ts`.
 
 ### KI-27 — MIDI device re-attaches after replug even when stopped
 - **Severity:** Medium (weakens the "inputs are exclusive" double guard). **Complexity:** S.
@@ -322,6 +323,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Root cause:** `detach()` keeps `selectedId`; reconnect calls `select(port.id)` unconditionally.
 - **Fix:** `wantAttached` flag set by `select()`, cleared by `detach()`.
 - **Regression test:** fake MIDIAccess: select → detach → disconnect/connect → `attached === false`.
+- **Resolution:** `select()` sets `wantAttached`; `detach()` clears it. Replug while wanted still re-attaches. Tests in `technique-tab-midi.test.ts`.
 
 ### KI-28 — Tab review is bend-unaware (V2 tip)
 - **Severity:** Medium (interaction of `a589e79` review and `f21a416` contours). **Complexity:** M.
@@ -329,6 +331,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Root cause:** ring length measured only at the written pitch, so bends get truncated; semitone fix moves `midi` to the bent pitch but keeps `pitchCents` ⇒ double bend in playback.
 - **Fix:** skip pitch/length review for bent or contoured notes, or rebase `pitchCents` by `(old − new)·100`.
 - **Regression test:** synthesised bent note → analyse → review: `midi` unchanged, duration ≥ 0.8×, playback pitch at 1.0 s within 35 cents of +200.
+- **Resolution:** `hasExpressivePitch` skips octave/semitone/length; extra notes can still be removed. Test in `tab-review.test.ts`.
 
 ### KI-29 — Changing articulation doesn't change playback (V2 tip)
 - **Severity:** Medium. **Complexity:** S.
@@ -336,6 +339,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Root cause:** measured contour wins for every articulation except bend/vibrato thresholds, so a bend changed to `picked` still plays bent.
 - **Fix:** use the contour only for pitch-moving articulations, or drop `pitchCents` on articulation edit.
 - **Regression test:** `picked` note with a bend contour: pitch at 0.7 s within 15 cents of the written note.
+- **Resolution:** `techniqueCurve` uses `pitchCents` only for bend/vibrato/slide. Test in `tab-techniques.test.ts`.
 
 ### KI-30 — MusicXML legato/slide markings on the wrong note
 - **Severity:** Medium (export correctness; pre-dates V2). **Complexity:** S.
@@ -343,6 +347,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Root cause:** articulation is stored on the destination note but exported as `type="start"` there, with no `stop`.
 - **Fix:** emit `start` on the previous note on the same string and `stop` on the current one.
 - **Regression test:** two notes, second a hammer-on: first `<note>` has `type="start"`, second `type="stop"`.
+- **Resolution:** `legatoStartStop` in `TablatureGenerator.ts`. Test in `phase7-analysis.test.ts`.
 
 ### KI-31 — Vision assets downloaded without integrity; silent offline skip
 - **Severity:** Medium. **Complexity:** S.

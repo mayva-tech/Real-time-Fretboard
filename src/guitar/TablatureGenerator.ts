@@ -209,6 +209,29 @@ function splitDur(d: number): number[] {
   return out;
 }
 
+/** Hammer-on / pull-off / slide: start on the previous note on the same string, stop on this one (KI-30). */
+function legatoStartStop(events: TabEvent[]): Map<number, { start?: string; stop?: string }> {
+  const marks = new Map<number, { start?: string; stop?: string }>();
+  const sorted = [...events].sort((a, b) => a.start - b.start || a.id - b.id);
+  for (const e of sorted) {
+    const art = e.articulation;
+    if (art !== 'hammer-on' && art !== 'pull-off' && art !== 'slide') continue;
+    let prev: TabEvent | undefined;
+    for (const p of sorted) if (p.string === e.string && p.start < e.start && (!prev || p.start > prev.start)) prev = p;
+    const put = (id: number, patch: { start?: string; stop?: string }) => {
+      const cur = marks.get(id) ?? {};
+      marks.set(id, { ...cur, ...patch });
+    };
+    if (prev) {
+      put(prev.id, { start: art });
+      put(e.id, { stop: art });
+    } else {
+      put(e.id, { start: art, stop: art });
+    }
+  }
+  return marks;
+}
+
 export function toMusicXml(events: TabEvent[], tuning: number[], tempo: number, title = 'Fretboard Live transcription'): string {
   const div = 4; // divisions per quarter = sixteenths
   const slot = 60 / tempo / div;
@@ -226,19 +249,26 @@ export function toMusicXml(events: TabEvent[], tuning: number[], tempo: number, 
   const endSlot = slots.length ? Math.max(...slots.map((s) => s + Math.max(1, Math.round(Math.min(...bySlot.get(s)!.map((e) => e.duration)) / slot)))) : measureLen;
   const measures = Math.max(1, Math.ceil(endSlot / measureLen));
   const esc = (x: string) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const legato = legatoStartStop(sorted);
   const noteXml = (e: TabEvent | null, dur: number, chord: boolean) => {
     const type = TYPE[dur] ?? '16th';
     if (!e) return `      <note><rest/><duration>${dur}</duration><voice>1</voice><type>${type}</type>${DOTTED.has(dur) ? '<dot/>' : ''}</note>`;
     const pc = ((e.midi % 12) + 12) % 12;
     const oct = Math.floor(e.midi / 12) - 1;
     const tech = [`<string>${tuning.length - e.string}</string>`, `<fret>${e.fret}</fret>`];
-    if (e.articulation === 'hammer-on') tech.push('<hammer-on type="start">H</hammer-on>');
-    if (e.articulation === 'pull-off') tech.push('<pull-off type="start">P</pull-off>');
+    const mark = legato.get(e.id);
+    const slur = (tag: 'hammer-on' | 'pull-off', letter: string) => {
+      if (mark?.start === tag) tech.push(`<${tag} type="start">${letter}</${tag}>`);
+      if (mark?.stop === tag) tech.push(`<${tag} type="stop"/>`);
+    };
+    slur('hammer-on', 'H');
+    slur('pull-off', 'P');
     if (e.articulation === 'bend') tech.push(`<bend><bend-alter>${Math.max(0.5, Math.round((e.bendCents ?? 200) / 50) / 2)}</bend-alter></bend>`);
     if (e.articulation === 'harmonic') tech.push('<harmonic><natural/></harmonic>');
     const orn = e.articulation === 'vibrato' ? '<ornaments><wavy-line type="start"/></ornaments>' : '';
-    const slide = e.articulation === 'slide' ? '<slide type="start"/>' : '';
-    return `      <note>${chord ? '<chord/>' : ''}<pitch><step>${STEP[pc]}</step>${ALTER[pc] ? `<alter>${ALTER[pc]}</alter>` : ''}<octave>${oct}</octave></pitch><duration>${dur}</duration><voice>1</voice><type>${type}</type>${DOTTED.has(dur) ? '<dot/>' : ''}<notations>${slide}${orn}<technical>${tech.join('')}</technical></notations></note>`;
+    const slideStart = mark?.start === 'slide' ? '<slide type="start"/>' : '';
+    const slideStop = mark?.stop === 'slide' ? '<slide type="stop"/>' : '';
+    return `      <note>${chord ? '<chord/>' : ''}<pitch><step>${STEP[pc]}</step>${ALTER[pc] ? `<alter>${ALTER[pc]}</alter>` : ''}<octave>${oct}</octave></pitch><duration>${dur}</duration><voice>1</voice><type>${type}</type>${DOTTED.has(dur) ? '<dot/>' : ''}<notations>${slideStart}${slideStop}${orn}<technical>${tech.join('')}</technical></notations></note>`;
   };
   const parts: string[] = [];
   for (let m = 0; m < measures; m++) {

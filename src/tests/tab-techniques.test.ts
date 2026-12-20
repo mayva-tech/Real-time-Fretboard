@@ -53,6 +53,11 @@ describe('tab playback techniques', () => {
     expect(Math.abs(cents(pitchAt(x, 0.1 + 25 * PITCH_STEP), 57) - 200)).toBeLessThan(25);
     expect(Math.abs(cents(pitchAt(x, 0.1 + 50 * PITCH_STEP), 57))).toBeLessThan(25);
   });
+  it('a bend edited to picked plays the written pitch (KI-29)', () => {
+    const contour = Array.from({ length: 40 }, () => 200);
+    const x = renderTab([note({ articulation: 'picked', pitchCents: contour, bendCents: 200 })], { sampleRate: SR, duration: 1.5 });
+    expect(Math.abs(cents(pitchAt(x, 0.7), 57))).toBeLessThan(15);
+  });
   it('a slide glides in from the previous note on the string; legato has no pick attack', () => {
     const prev = note({ id: 1, midi: 55, fret: 5, start: 0.1, duration: 0.3 });
     const slide = note({ id: 2, start: 0.4, articulation: 'slide' });
