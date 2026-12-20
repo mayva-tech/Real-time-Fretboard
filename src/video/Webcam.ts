@@ -33,8 +33,12 @@ export async function listCameras(): Promise<void> {
   } catch { /* enumerate not available */ }
 }
 
+/** bumped by every start and stop; a getUserMedia answer for an older request is released, not shown */
+let camToken = 0;
+
 export async function startCamera(deviceId: string, resolution: string): Promise<void> {
   stopCamera();
+  const token = camToken;
   if (!navigator.mediaDevices?.getUserMedia) { cameraStore.set({ error: 'This browser cannot open a camera (needs HTTPS or localhost).' }); return; }
   const r = RESOLUTIONS.find((x) => x.id === resolution) ?? RESOLUTIONS[1];
   cameraStore.set({ starting: true, error: null });
@@ -43,11 +47,16 @@ export async function startCamera(deviceId: string, resolution: string): Promise
       audio: false,
       video: { ...(deviceId ? { deviceId: { exact: deviceId } } : {}), width: { ideal: r.w }, height: { ideal: r.h } },
     });
+    if (token !== camToken) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
     const st = stream.getVideoTracks()[0]?.getSettings?.() ?? {};
-    stream.getVideoTracks()[0]?.addEventListener('ended', () => stopCamera('The camera was disconnected.'));
+    stream.getVideoTracks()[0]?.addEventListener('ended', () => { if (cameraStore.get().stream === stream) stopCamera('The camera was disconnected.'); });
     cameraStore.set({ on: true, starting: false, stream, width: st.width ?? 0, height: st.height ?? 0 });
     void listCameras(); // labels become available after permission
   } catch (e) {
+    if (token !== camToken) return;
     const name = (e as DOMException).name;
     const msg = name === 'NotAllowedError' ? 'Camera permission was denied. Allow it in the browser’s site settings to use the webcam.'
       : name === 'NotFoundError' || name === 'OverconstrainedError' ? 'No camera matches this choice. Pick another camera or resolution.'
@@ -58,6 +67,7 @@ export async function startCamera(deviceId: string, resolution: string): Promise
 }
 
 export function stopCamera(error: string | null = null): void {
+  camToken++;
   const s = cameraStore.get().stream;
   s?.getTracks().forEach((t) => t.stop());
   cameraStore.set({ on: false, starting: false, stream: null, width: 0, height: 0, error });
