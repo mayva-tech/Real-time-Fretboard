@@ -5,9 +5,8 @@ import { estimateChords } from '../backing/ChordEstimator';
 import type { TimelineChord } from '../backing/ChordTimeline';
 import type { TabEvent } from '../guitar/TablatureGenerator';
 import { TabHistory, type TabEdit } from '../guitar/TabEditor';
-import { renderTab } from './TabSynth';
+import { renderTabWav, TabRenderSuperseded } from './TabSynthClient';
 import { buildPitchMap, reviewTab, type PitchMap, type ReviewPass } from './TabReview';
-import { encodeWav16 } from '../benchmarks/dataset';
 
 /** State of the recording-analysis page (Phase 7). Kept outside React so it survives page switches. */
 export interface AnalysisState {
@@ -147,16 +146,33 @@ export function openLiveTab(): void {
   syncHistory();
 }
 
-/** Render the current tab as plucked-string audio (for playing the tab alone or with the recording). */
-export function renderTabAudio(): void {
+let tabRender: { tab: TabEvent[]; done: Promise<void> } | null = null;
+
+/**
+ * Render the current tab as plucked-string audio (for playing the tab alone or with the recording),
+ * in a worker. Resolves once `tabAudio` matches the current tab, or when the request became stale
+ * (the tab was edited again, or another recording was opened).
+ */
+export function renderTabAudio(): Promise<void> {
   const st = analysisStore.get();
-  if (st.tabAudio?.tab === st.tab) return;
-  if (st.tabAudio) URL.revokeObjectURL(st.tabAudio.url);
-  const s = settingsStore.get();
-  const end = st.tab.reduce((m, n) => Math.max(m, n.start + n.duration + 1), 0);
-  const pcm = renderTab(st.tab, { sampleRate: SR, duration: Math.max(st.duration, end, 0.5), a4: s.a4 });
-  const url = URL.createObjectURL(new Blob([encodeWav16(pcm, SR) as Uint8Array<ArrayBuffer>], { type: 'audio/wav' }));
-  analysisStore.set({ tabAudio: { url, tab: st.tab } });
+  if (st.tabAudio?.tab === st.tab) return Promise.resolve();
+  if (tabRender?.tab === st.tab) return tabRender.done;
+  const g = gen, tab = st.tab;
+  const end = tab.reduce((m, n) => Math.max(m, n.start + n.duration + 1), 0);
+  const done = renderTabWav(tab, { sampleRate: SR, duration: Math.max(st.duration, end, 0.5), a4: settingsStore.get().a4 }, 'analysis').then(
+    (wav) => {
+      if (g !== gen || analysisStore.get().tab !== tab) return;
+      const old = analysisStore.get().tabAudio;
+      if (old) URL.revokeObjectURL(old.url);
+      analysisStore.set({ tabAudio: { url: URL.createObjectURL(new Blob([wav as Uint8Array<ArrayBuffer>], { type: 'audio/wav' })), tab } });
+    },
+    (e: unknown) => {
+      if (e instanceof TabRenderSuperseded || g !== gen) return;
+      analysisStore.set({ error: `Could not render the tab audio: ${e instanceof Error ? e.message : String(e)}` });
+    },
+  ).finally(() => { if (tabRender?.done === done) tabRender = null; });
+  tabRender = { tab, done };
+  return done;
 }
 
 /** True when the recording is available for a tab review. */

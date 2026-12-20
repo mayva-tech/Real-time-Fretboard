@@ -31,28 +31,39 @@ export interface TabSynthOptions {
 const LEGATO = new Set(['hammer-on', 'pull-off', 'slide', 'legato']);
 const VIB_HZ = 5.5, VIB_CENTS = 30;
 
-/** Pitch offset (cents from the written note) of a note at time t after its start. */
-export function techniqueCents(n: TabEvent, t: number, prevMidi: number | null): number {
+/**
+ * Pitch offset (cents from the written note) as a function of the time since the note start.
+ * Everything that depends only on the note is worked out here once, not per output sample.
+ */
+export function techniqueCurve(n: TabEvent, prevMidi: number | null): (t: number) => number {
   const art = n.articulation ?? 'picked';
   const c = n.pitchCents;
-  const span = c?.length ? Math.max(...c) - Math.min(...c) : 0;
+  let max = -Infinity, min = Infinity;
+  if (c) for (const v of c) { if (v > max) max = v; if (v < min) min = v; }
+  const span = c?.length ? max - min : 0;
   // the measured contour wins unless the tab names a technique the contour does not show
-  const useContour = !!c?.length && !((art === 'bend' && Math.max(...c) < 60) || (art === 'vibrato' && span < 30));
-  let cents = useContour ? contourAt(c!, t) : 0;
-  if (!useContour) {
-    if (art === 'vibrato') cents = VIB_CENTS * Math.min(1, t / 0.15) * Math.sin(2 * Math.PI * VIB_HZ * t);
-    else if (art === 'bend') {
-      const target = n.bendCents && n.bendCents >= 60 ? n.bendCents : 200;
-      const x = Math.max(0, Math.min(1, (t - 0.04) / 0.16));
-      cents = target * (x * x * (3 - 2 * x)); // smooth push up, then held
+  const useContour = !!c?.length && !((art === 'bend' && max < 60) || (art === 'vibrato' && span < 30));
+  const target = n.bendCents && n.bendCents >= 60 ? n.bendCents : 200;
+  const slide = art === 'slide' && (!useContour || Math.abs(c![0]) < 30);
+  const from = ((prevMidi ?? n.midi - 2) - n.midi) * 100;
+  const glide = Math.min(0.12, Math.max(0.04, n.duration * 0.4));
+  return (t) => {
+    let cents = useContour ? contourAt(c!, t) : 0;
+    if (!useContour) {
+      if (art === 'vibrato') cents = VIB_CENTS * Math.min(1, t / 0.15) * Math.sin(2 * Math.PI * VIB_HZ * t);
+      else if (art === 'bend') {
+        const x = Math.max(0, Math.min(1, (t - 0.04) / 0.16));
+        cents = target * (x * x * (3 - 2 * x)); // smooth push up, then held
+      }
     }
-  }
-  if (art === 'slide' && (!useContour || Math.abs(c![0]) < 30)) {
-    const from = ((prevMidi ?? n.midi - 2) - n.midi) * 100;
-    const glide = Math.min(0.12, Math.max(0.04, n.duration * 0.4));
-    if (t < glide) cents += from * (1 - t / glide);
-  }
-  return cents;
+    if (slide && t < glide) cents += from * (1 - t / glide);
+    return cents;
+  };
+}
+
+/** Pitch offset (cents from the written note) of a note at time t after its start. */
+export function techniqueCents(n: TabEvent, t: number, prevMidi: number | null): number {
+  return techniqueCurve(n, prevMidi)(t);
 }
 
 /** A note with a time-varying pitch: a pluck at the base pitch read back at 2^(cents/1200) speed. */
@@ -107,7 +118,7 @@ export function renderTab(tab: TabEvent[], o: TabSynthOptions): Float32Array {
       const hasPitch = !!n.pitchCents?.length || art === 'vibrato' || art === 'bend' || art === 'slide';
       // a bend reads the string faster: give the source enough length for +5 semitones
       const src = synthPluck(freq, sr, hasPitch ? (ring + 0.03) * 1.35 : ring + 0.03, amp, n.id + 1, bright);
-      tone = hasPitch ? bentTone(src, len, sr, (t) => techniqueCents(n, t, prevMidi)) : src;
+      tone = hasPitch ? bentTone(src, len, sr, techniqueCurve(n, prevMidi)) : src;
       if (muted) for (let k = 0; k < tone.length; k++) tone[k] *= Math.exp(-k / (0.05 * sr));
       if (legato) { const fi = Math.round(0.004 * sr); for (let k = 0; k < fi && k < tone.length; k++) tone[k] *= k / fi; }
     }

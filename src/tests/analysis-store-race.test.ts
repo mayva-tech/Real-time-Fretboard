@@ -113,16 +113,41 @@ describe('analysisStore: results never cross recordings (KI-05, KI-53)', () => {
     const run = runAnalysis();
     pending.analyses.shift()!.resolve(result(52));
     await run;
-    renderTabAudio();
+    await renderTabAudio();
     const tabUrl = analysisStore.get().tabAudio?.url;
     expect(tabUrl).toBeTruthy();
     await loaded(4);
     expect(analysisStore.get().tabAudio).toBeNull();
     expect(revoked).toContain(tabUrl);
-    renderTabAudio();
+    await renderTabAudio();
     const second = analysisStore.get().tabAudio?.url;
     openLiveTab();
     expect(analysisStore.get().tabAudio).toBeNull();
     expect(revoked).toContain(second);
+  });
+
+  it('tab audio that finishes rendering after another recording was opened is discarded (KI-10 worker render)', async () => {
+    await loaded(3);
+    const run = runAnalysis();
+    pending.analyses.shift()!.resolve(result(52));
+    await run;
+    const render = renderTabAudio(); // renders off the main thread now, so it can finish late
+    await loaded(6);
+    await render;
+    expect(analysisStore.get().tabAudio).toBeNull();
+    expect(analysisStore.get().name).toBe('f6');
+  });
+
+  it('an edit while the tab audio renders: only audio of the current tab is kept', async () => {
+    await loaded(3);
+    const run = runAnalysis();
+    pending.analyses.shift()!.resolve(result(52));
+    await run;
+    const first = renderTabAudio();
+    const edited = result(55).notes as never;
+    analysisStore.set({ tab: edited });
+    const second = renderTabAudio();
+    await Promise.all([first, second]);
+    expect(analysisStore.get().tabAudio?.tab).toBe(edited);
   });
 });

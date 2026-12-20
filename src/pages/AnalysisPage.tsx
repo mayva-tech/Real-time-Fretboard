@@ -50,7 +50,7 @@ export function AnalysisPage() {
   const needTab = listen !== 'recording' && a.tab.length > 0;
   useEffect(() => {
     if (!needTab) return;
-    const id = setTimeout(renderTabAudio, 250);
+    const id = setTimeout(() => void renderTabAudio(), 250);
     return () => clearTimeout(id);
   }, [needTab, a.tab]);
 
@@ -106,7 +106,7 @@ export function AnalysisPage() {
     if (st.tabAudio?.tab === st.tab && el && el.readyState > 0) {
       el.currentTime = time;
       void el.play().then(() => setPlaying(true)).catch(() => undefined);
-    } else { pendingTabPlay.current = true; renderTabAudio(); }
+    } else { pendingTabPlay.current = true; void renderTabAudio(); }
   };
   // a re-rendered tab (after an edit or a review) reloads its element: carry on from the same place
   const onTabLoaded = () => {

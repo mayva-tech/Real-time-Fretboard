@@ -3,8 +3,7 @@ import { Download, Pause, Pencil, Play, Circle, Trash2 } from 'lucide-react';
 import { liveStore, setSettings, useLive, useSettings } from '../store/AppStore';
 import { playingAt, toAsciiTab, toJson, toMidiFile, toMusicXml } from '../guitar/TablatureGenerator';
 import { buildRingIndex } from '../guitar/TabTiming';
-import { renderTab } from '../analysis/TabSynth';
-import { encodeWav16 } from '../benchmarks/dataset';
+import { renderTabWav } from '../analysis/TabSynthClient';
 import { analysisStore, openLiveTab } from '../analysis/analysisStore';
 import { positionsForMidi } from '../guitar/FretboardMapper';
 import { controller } from '../store/LiveController';
@@ -35,20 +34,32 @@ export function TabView() {
   // Play back: the tab is rendered with its techniques (bends, vibrato, slides, legato, harmonics, palm mutes)
   // and played through an audio element, so it never feeds the note detector
   const player = useRef<HTMLAudioElement | null>(null);
-  const stop = () => { player.current?.pause(); setPlaying(false); setPlaybackIds(new Set()); };
-  useEffect(() => () => { player.current?.pause(); if (player.current?.src) URL.revokeObjectURL(player.current.src); }, []);
+  // bumped by stop/unmount so a render that finishes afterwards never starts playing
+  const playSeq = useRef(0);
+  const stop = () => { playSeq.current++; player.current?.pause(); setPlaying(false); setPlaybackIds(new Set()); };
+  useEffect(() => () => { playSeq.current++; player.current?.pause(); if (player.current?.src) URL.revokeObjectURL(player.current.src); }, []);
+  const micLive = () => liveStore.get().listening && liveStore.get().source !== 'simulation';
   const play = async () => {
     if (!tab.length) return;
     // played to the speakers: never while the microphone is live (it would be detected again)
-    if (liveStore.get().listening && liveStore.get().source !== 'simulation') return;
+    if (micLive()) return;
+    const seq = ++playSeq.current;
     const t0 = tab[0].start;
     const shifted = tab.map((e) => ({ ...e, start: e.start - t0, duration: e.duration || 0.4 }));
-    const pcm = renderTab(shifted, { sampleRate: 48000, a4: s.a4 });
+    setPlaying(true);
+    let wav: Uint8Array;
+    try {
+      wav = await renderTabWav(shifted, { sampleRate: 48000, a4: s.a4 }, 'live');
+    } catch {
+      if (seq === playSeq.current) stop();
+      return;
+    }
+    if (seq !== playSeq.current) return;
+    if (micLive()) { stop(); return; }
     if (player.current?.src) URL.revokeObjectURL(player.current.src);
     const el = player.current ?? new Audio();
     player.current = el;
-    loadAudio(el, URL.createObjectURL(new Blob([encodeWav16(pcm, 48000) as Uint8Array<ArrayBuffer>], { type: 'audio/wav' })), stop);
-    setPlaying(true);
+    loadAudio(el, URL.createObjectURL(new Blob([wav as Uint8Array<ArrayBuffer>], { type: 'audio/wav' })), stop);
     await el.play().catch(() => stop());
     // notes glow while they sound (chord notes together), with the synth's ring model
     const rings = buildRingIndex(shifted);
