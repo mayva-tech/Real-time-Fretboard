@@ -16,8 +16,10 @@ from __future__ import annotations
 import json
 import queue
 import shutil
+import sys
 import threading
 import time
+import traceback
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -87,8 +89,11 @@ class JobManager:
         if not d.exists():
             return
         tmp = d / "job.json.tmp"
-        tmp.write_text(json.dumps(job, indent=1))
-        tmp.replace(d / "job.json")
+        try:
+            tmp.write_text(json.dumps(job, indent=1))
+            tmp.replace(d / "job.json")
+        except OSError:
+            return  # in-memory status is still correct; a later save retries (KI-18)
 
     def _recover(self) -> None:
         for d in self.root.iterdir() if self.root.exists() else []:
@@ -255,6 +260,9 @@ class JobManager:
             ev.set()
         self._q.put(None)
 
+    def worker_alive(self) -> bool:
+        return self._worker is None or self._worker.is_alive()
+
     # ---------- worker ----------
     def _update(self, job_id: str, force: bool = True, **kw) -> None:
         with self._lock:
@@ -288,6 +296,12 @@ class JobManager:
                 self.process(jid)
             except JobError:
                 continue
+            except Exception:
+                traceback.print_exc(file=sys.stderr)
+                try:
+                    self._finish(jid, "failed", "The backend worker hit an unexpected error. Start the job again.")
+                except Exception:
+                    traceback.print_exc(file=sys.stderr)
 
     def process(self, jid: str) -> None:
         """Run one job to completion (called by the worker; tests call it directly)."""

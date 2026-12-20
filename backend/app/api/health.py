@@ -23,6 +23,7 @@ def health(request: Request) -> dict:
         "status": "ok", "app": "fretboard-live-backend", "version": APP_VERSION, "api": API_VERSION,
         "python": platform.python_version(), "torch": torch_version, "ffmpeg": ffmpeg_path() is not None,
         "pairing": st.settings.pairing,
+        "worker_alive": st.jobs.worker_alive(),
         "capabilities": {"separation": True, "transcription": False},
     }
 

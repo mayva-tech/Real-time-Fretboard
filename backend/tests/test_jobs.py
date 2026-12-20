@@ -221,6 +221,38 @@ def test_worker_thread_runs_jobs(settings):
             break
         time.sleep(0.02)
     assert jm.get(job["id"])["status"] == "done"
+    assert jm.worker_alive()
+    jm.shutdown()
+
+
+def test_worker_survives_unexpected_error_and_runs_the_next_job(settings, monkeypatch):
+    import io
+
+    from app.services.model_manager import ModelManager
+    from tests.conftest import FakeModel, install_fake_weights
+
+    mm = ModelManager(settings.models_dir)
+    install_fake_weights(mm)
+    orig = JobManager.process
+    blows = {"left": 1}
+
+    def once(self, jid):
+        if blows["left"]:
+            blows["left"] -= 1
+            raise OSError("disk full")
+        return orig(self, jid)
+
+    monkeypatch.setattr(JobManager, "process", once)
+    jm = JobManager(settings, mm, separate_fn=fake_separate, load_fn=lambda m, d: FakeModel())
+    a = jm.create(io.BytesIO(wav_bytes(tone(), 44100)), "a.wav", model="htdemucs_6s", quality="fast", device="cpu")
+    b = jm.create(io.BytesIO(wav_bytes(tone(), 44100)), "b.wav", model="htdemucs_6s", quality="fast", device="cpu")
+    for _ in range(250):
+        if jm.get(b["id"])["status"] == "done":
+            break
+        time.sleep(0.02)
+    assert jm.get(a["id"])["status"] == "failed"
+    assert jm.get(b["id"])["status"] == "done"
+    assert jm.worker_alive()
     jm.shutdown()
 
 
