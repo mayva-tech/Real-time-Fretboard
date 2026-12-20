@@ -81,6 +81,8 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 | KI-60 | Low | Privacy | Studio backend URL may point off-machine | open |
 | KI-61 | Low | Rules | Rule wording contradictions (probability vs score) | open |
 | KI-62 | Low | Lint | 12 oxlint warnings (react purity, use-memo) | open, verified |
+| KI-63 | High | Backend / privacy | Deleting a separation on Windows while a stem is streaming leaves the stems on disk but reports `deleted` | **fixed** (Phase 4 batch) |
+| KI-64 | Medium | Backend | Guitar-presence verdict misfires (false absent/weak, false weak on a no-guitar song) | open, verified |
 
 ---
 
@@ -105,7 +107,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Evidence (verified):** the probe loop copied into a PS 5.1 script on this machine (Python 3.12.10 only) threw `No suitable Python runtime found`.
 - **Fix:** run the probe with `$ErrorActionPreference='Continue'` locally (or `cmd /c "py -$v -c ""import sys"" 2>nul"`, or parse `py -0p`). Also add `$LASTEXITCODE` checks (KI-35).
 - **Regression test:** CI job on `windows-latest` with `shell: powershell` running `.\setup.ps1 -NoBackend`, and a backend run with only Python 3.12 installed.
-- **Resolution (944c80b):** `Test-Native` runs each probe with `Continue` scoped to the call; venv, pip, torch, device check and model download fail loudly on a non-zero exit. New `-Check` (prerequisite report, installs nothing) and `-BackendOnly`. Verified on this machine under Windows PowerShell 5.1.26100 with only Python 3.12: the old probe lines still throw `No suitable Python runtime found`; `setup.ps1 -Check` selects `py -3.12`. Test: `src/tests/launch-scripts.test.ts` (runs `-Check` under `powershell.exe` on Windows). The full install path (venv + pip + torch) is exercised in Phase 4; no Windows CI job yet (KI-36).
+- **Resolution (944c80b):** `Test-Native` runs each probe with `Continue` scoped to the call; venv, pip, torch, device check and model download fail loudly on a non-zero exit. New `-Check` (prerequisite report, installs nothing) and `-BackendOnly`. Verified on this machine under Windows PowerShell 5.1.26100 with only Python 3.12: the old probe lines still throw `No suitable Python runtime found`; `setup.ps1 -Check` selects `py -3.12`. Test: `src/tests/launch-scripts.test.ts` (runs `-Check` under `powershell.exe` on Windows). The full install path was then run on the same machine under PS 5.1: `setup.ps1 -BackendOnly -Cpu` created the venv, installed torch 2.16.0+cpu / demucs 4.1.0 and the backend passed 61 tests including the real-model ones (V3_BENCHMARKS.md, real-model section). No Windows CI job yet (KI-36).
 
 ### KI-05 — Stale async results overwrite a newly loaded recording
 - **Severity:** High. **Complexity:** S–M.
@@ -524,3 +526,20 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Evidence (verified):** `npm run lint` → 0 errors, 12 warnings (`react(purity)` for `performance.now` in render, `react(use-memo)` deps).
 - **Fix:** move clock reads into effects/rAF refs; fix memo deps.
 - **Regression test:** `npm run lint` with `--deny-warnings` in CI once clean.
+
+## Found after the audit (Phase 4, real model on Windows)
+
+### KI-63 — Delete reports success while separated audio stays on disk (Windows)
+- **Severity:** High (privacy: the user asked for the files to be removed). **Complexity:** S.
+- **Affected files:** `backend/app/services/job_manager.py` (`cancel_or_delete`, `cleanup`).
+- **Root cause:** `shutil.rmtree(..., ignore_errors=True)`. On Windows an open file cannot be removed; the Studio is often still streaming a stem when the user presses Delete, so the `stems` folder survived, the error was swallowed and the API answered `deleted`. The job was already dropped from the registry, so the TTL sweep never retried; only a backend restart removed the folder.
+- **Evidence (verified):** API reproduction against the real backend: a stem download held open during `DELETE` → `deleted`, `stems/` still present after the download finished. The studio e2e check "Deleting the separation removes its files" failed with real weights.
+- **Resolution:** `_remove_dir` deletes and, if anything is left, answers `deleting` and retries in a background thread (0.1 s doubling to 5 s) until the folder is gone; `cleanup` uses the same path. After the fix: folder gone 105–113 ms after delete in three studio e2e runs; in the reproduction, gone within 0.5 s of the download closing.
+- **Regression tests:** `backend/tests/test_jobs.py::test_delete_while_a_file_is_locked_reports_deleting_and_finishes_later` (simulated lock, all OSes) and `::test_delete_during_an_open_stem_handle_removes_the_files_after_release` (real open handle); both failed before the fix. The studio e2e check now waits up to 10 s and reports the time.
+
+### KI-64 — Guitar-presence verdict misfires
+- **Severity:** Medium (shown to the user as a hint). **Complexity:** M (needs real recordings to tune).
+- **Affected files:** `backend/app/services/separation_engine.py` / job stats (`guitar_presence`, `guitar_relative_db`).
+- **Evidence (verified, synthetic mixes):** guitar + bass → `absent` at Balanced and High; 12 s full band → `weak` at Fast; 3-minute no-guitar song → `weak` at Balanced. Numbers in V3_BENCHMARKS.md.
+- **Fix:** tune on real, licensed recordings (level relative to the mix alone is not enough); until then keep presenting it as an estimate.
+- **Regression test:** extend `benchmarks/separation_bench.py` cases with expected verdicts once tuned.
