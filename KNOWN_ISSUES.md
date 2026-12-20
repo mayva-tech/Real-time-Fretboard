@@ -36,10 +36,10 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 | KI-15 | Medium | Backend security | Pairing hands the token to any local process / LAN when non-loopback | open |
 | KI-16 | Medium | Backend | No bound on decoded size (decompression bomb) | open |
 | KI-17 | Medium | Backend | Model verified by 32-bit hash prefix, then `torch.load(weights_only=False)` | open |
-| KI-18 | Medium | Backend | Worker thread dies on `OSError`; queue stuck, then permanent 429 | open |
+| KI-18 | Medium | Backend | Worker thread dies on `OSError`; queue stuck, then permanent 429 | **fixed** (this batch) |
 | KI-19 | Medium | Backend | Cancel vs worker status race | open |
 | KI-20 | Medium | Studio UI | Full decode for metadata; stem buffers never released | open |
-| KI-21 | Medium | Studio UI | `StemPlayer.dispose()` races in-flight loads; `playing` never resets | open |
+| KI-21 | Medium | Studio UI | `StemPlayer.dispose()` races in-flight loads; `playing` never resets | **fixed** (this batch) |
 | KI-22 | Medium | Vision | `startVision()` double-start / start-after-stop race | open |
 | KI-23 | Medium | Audio | Polyphonic window is a fixed sample count (rate-dependent) | open |
 | KI-24 | Medium | Audio | Start-up failure triggers auto-restart loop | open |
@@ -247,6 +247,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Root cause:** `_run` catches only `JobError`. An `OSError` from `_save` (disk full; Windows `PermissionError` from `os.replace` while antivirus holds `job.json`) inside `_finish` ends the thread; queued jobs never run and after 4 the API answers 429 permanently. `create()` can leave a phantom queued job.
 - **Fix:** catch `Exception` in `_run`, log, best-effort mark failed; make status saves tolerant; expose worker liveness in `/health`.
 - **Regression test:** monkeypatch `_save` to raise once during `_finish`; a second job still reaches `done`.
+- **Resolution:** `_run` catches unexpected errors, prints the traceback, marks the job failed and keeps taking work; `_save` swallows `OSError` (in-memory status is kept). `/health` reports `worker_alive`. Test: `test_worker_survives_unexpected_error_and_runs_the_next_job` (OSError on the first `process`, second job `done`). Phantom queued jobs from a crash during `create()` are not yet covered.
 
 ### KI-19 — Cancel and worker overwrite each other's status
 - **Severity:** Medium-Low. **Complexity:** S.
@@ -268,6 +269,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Root cause:** `dispose()` does not clear `this.loading`; a pending decode later writes into the new session; `onended` is nulled so `playing` stays true at the end when not looping.
 - **Fix:** generation counter checked before `buffers.set`; clear `loading`; end-of-playback timer.
 - **Regression test:** deferred loader: load → dispose → load new → resolve first; buffer belongs to the new song; `playing` false after `duration`.
+- **Resolution:** `StemPlayer.gen` is bumped in `dispose()`; in-flight loads abort before writing a buffer; `loading` is cleared. A timer sets `playing` false at the end of a non-looping song (`onEnded`). Tests in `src/tests/studio.test.ts`. An extra `setAux` buffer (generated TAB) shares the same clock.
 
 ### KI-22 — `startVision()` double-start / start-after-stop
 - **Severity:** Medium. **Complexity:** S.

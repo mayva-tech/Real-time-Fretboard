@@ -44,20 +44,21 @@ Delivered:
 - Docs: `docs/SOURCE_SEPARATION.md`, `docs/AI_TRANSCRIPTION.md`, `backend/README.md`.
 
 Open in Milestone 1:
-- **Real separation not run yet**: weights host blocked in the dev environment. Run
-  `FRETBOARD_REAL_MODEL=1 pytest tests/test_real_model.py`, the separation benchmark and
-  `STUDIO_MODELS_DIR=… npm run test:e2e:studio` where the weights can be downloaded.
+- **Real separation measured on Windows CPU** (2026-12-20): see V3_BENCHMARKS.md. GPU still unmeasured (no NVIDIA GPU). Licensed real songs still not provided.
 - Weights licence is likely CC BY-NC (author's statement): non-commercial use.
-- Windows scripts are written but were not executed (no Windows machine available).
 
-## Milestone 2 — song-to-tab pipeline (next)
+## Milestone 2 — song-to-tab pipeline (in progress on `feature/fretboard-live-v3-integrated`)
 
-1. Transcribe the guitar stem with the V2 analyser (stereo → mono only at the analysis step).
-2. Evaluate Basic Pitch on guitar stems; integrate only if it beats B on the labelled set.
-3. Unified note events (source stem, engine), no-guitar guard (no transcription from an absent stem).
+Done:
+1. Transcribe the guitar stem with the V2 analyser (stereo → mono only at the analysis step). Loop range is honoured; mix is used (and labelled) when there is no stem.
+3. Unified note events (`sourceStem`, `engine`), no-guitar guard (no transcription from an `absent` or silent stem).
+5. Fretboard synchronised to the studio transport (estimated positions); open in the tab editor; TXT/JSON/MIDI/MusicXML export; Original / Guitar / TAB / Guitar+TAB / Backing+TAB on one clock.
+6. Synthetic gate: isolated guitar F1 beats a mix that contains a competing guitar-range line (`src/tests/stem-transcribe.test.ts`). Studio e2e: mock guitar stem → 4 notes, estimates labelled.
+
+Open:
+2. Evaluate Basic Pitch on guitar stems; integrate only if it beats B on the labelled set. (V2: Basic Pitch F1 0.619 vs MPM 0.824 on fast solos — not adopted.)
 4. Offline position optimisation (wider beam vs Viterbi, benchmarked), playable-tab checks.
-5. Fretboard synchronised to the studio transport; open the result in the tab editor.
-6. Benchmarks A–E (see docs/AI_TRANSCRIPTION.md).
+6. Remaining A–E on licensed real stems (none provided).
 
 ## Milestones 3–6
 

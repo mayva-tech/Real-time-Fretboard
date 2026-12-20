@@ -1,7 +1,10 @@
 # Guitar transcription from separated stems (V3)
 
-Status: **planned for Milestone 2. Nothing in this document is implemented yet** except what
-V2 already has (the Recording Analysis page runs the V2 detectors on a whole file).
+Status: **Milestone 2 in progress on `feature/fretboard-live-v3-integrated`.** The AI Song Studio
+"Generate guitar TAB" button runs the V2 OfflineAnalyzer on the guitar stem (or the mix, labelled
+as such, when there is no stem). Positions and techniques stay estimates. Basic Pitch is **not**
+wired in: V2 measured F1 0.619 vs MPM 0.824 on synthetic fast solos (BENCHMARKS.md). Re-evaluate
+on guitar stems before adopting it.
 
 ## Unified note-event schema (target)
 
