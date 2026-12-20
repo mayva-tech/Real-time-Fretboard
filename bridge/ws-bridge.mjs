@@ -9,9 +9,14 @@
  *   App:  Settings → Overlay → Bridge URL = ws://127.0.0.1:8787/ws
  *   OBS:  Browser Source URL = http://127.0.0.1:8787/?overlay=1&ws=auto&bg=transparent
  *
- * No dependencies (RFC 6455 text frames only). Listens on 127.0.0.1 only: nothing is
- * reachable from the network, and no audio ever passes through it — only note events.
- * Options: --port 8787  --host 127.0.0.1  --dist ./dist
+ * No dependencies (RFC 6455 text frames only). Listens on 127.0.0.1 only, so other machines
+ * cannot reach it; no audio ever passes through it — only note events and settings.
+ * Binding to loopback does not stop *web pages* in your browser (WebSockets ignore CORS), so:
+ *  - the Host header must name this machine (blocks DNS rebinding);
+ *  - a browser Origin must be this bridge, the local dev/preview app, or one passed with
+ *    --allow-origin (blocks other websites from reading or forging overlay state).
+ *    Clients without an Origin header (OBS plug-ins, scripts) are local programs and allowed.
+ * Options: --port 8787  --host 127.0.0.1  --dist ./dist  --allow-origin https://a,https://b
  */
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
@@ -26,9 +31,30 @@ const DIST = resolve(arg('dist', join(dirname(fileURLToPath(import.meta.url)), '
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json' };
 const MAX_FRAME = 4 * 1024 * 1024;
 
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
+const hostsFor = (port) => new Set([...LOOPBACK, HOST.includes(':') && !HOST.startsWith('[') ? `[${HOST}]` : HOST].map((h) => `${h}:${port}`));
+const ALLOWED_ORIGINS = new Set([
+  ...[...LOOPBACK].flatMap((h) => [PORT, 5173, 4173].map((p) => `http://${h}:${p}`)),
+  ...String(arg('allow-origin', process.env.BRIDGE_ALLOWED_ORIGINS ?? '')).split(',').map((s) => s.trim()).filter(Boolean),
+]);
+if (!LOOPBACK.has(HOST) && HOST !== '::1') console.warn(`WARNING: --host ${HOST} is not a loopback address; other machines on the network can reach the bridge.`);
+
+/** null when the request may proceed, else the reason it is refused */
+function refuse(req) {
+  const port = server.address()?.port ?? PORT;
+  const host = String(req.headers.host ?? '').toLowerCase();
+  if (!hostsFor(port).has(host)) return 'Host not allowed';
+  const origin = req.headers.origin;
+  const self = [...LOOPBACK].map((h) => `http://${h}:${port}`);
+  if (origin !== undefined && !ALLOWED_ORIGINS.has(origin) && !self.includes(origin)) return 'Origin not allowed (start the bridge with --allow-origin to add one)';
+  return null;
+}
+
 const clients = new Set();
 
 const server = createServer(async (req, res) => {
+  const why = refuse(req);
+  if (why) { res.writeHead(403, { 'content-type': 'text/plain' }).end(why); return; }
   // static files from dist/ so an OBS Browser Source can load the overlay from here
   try {
     const url = new URL(req.url ?? '/', 'http://x');
@@ -50,6 +76,8 @@ const server = createServer(async (req, res) => {
 server.on('upgrade', (req, socket) => {
   const key = req.headers['sec-websocket-key'];
   if (!key || req.headers.upgrade?.toLowerCase() !== 'websocket') { socket.destroy(); return; }
+  const why = refuse(req);
+  if (why) { socket.end(`HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n${why}`); return; }
   const accept = createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
   socket.setNoDelay(true);
@@ -102,6 +130,7 @@ function frame(payload, opcode) {
 }
 
 server.listen(PORT, HOST, () => {
-  console.log(`Fretboard Live bridge on http://${HOST}:${PORT}  (WebSocket ws://${HOST}:${PORT}/ws, serving ${DIST})`);
-  console.log(`OBS Browser Source: http://${HOST}:${PORT}/?overlay=1&ws=auto&bg=transparent`);
+  const port = server.address().port;
+  console.log(`Fretboard Live bridge on http://${HOST}:${port}  (WebSocket ws://${HOST}:${port}/ws, serving ${DIST})`);
+  console.log(`OBS Browser Source: http://${HOST}:${port}/?overlay=1&ws=auto&bg=transparent`);
 });
