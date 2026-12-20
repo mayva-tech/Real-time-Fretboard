@@ -7,6 +7,10 @@ Line numbers refer to the local working tree unless marked **V2 tip** (only on `
 Every entry was found by reading the code; entries marked **verified** were also reproduced or
 re-checked by running something. Performance numbers marked "estimated" were not measured.
 
+**Fix log (branch `integration/v2-v3-20261220`, not pushed).** An issue is marked **fixed** only when a
+regression test that failed on the old code (or a measurement/reproduction stated in the entry) passes on
+the new code. "Fixed (partly)" lists what is still open. Commits are named in each entry's *Resolution* line.
+
 Severity: **Critical** = breaks a binding honesty/privacy rule or loses data; **High** = broken feature,
 security exposure or resource leak a user will hit; **Medium** = real defect with a workaround or narrower
 trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (< ½ day), M (½–2 days), L (more).
@@ -15,19 +19,19 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 
 | ID | Sev. | Area | Title | Status |
 |---|---|---|---|---|
-| KI-04 | Critical | Analysis UI | Estimated tab positions drawn as MIDI-confirmed | **Fixed in working tree during audit** |
-| KI-01 | High | Windows | `setup.ps1` aborts on PowerShell 5.1 without Python 3.13 | open, verified |
-| KI-05 | High | Analysis | Stale async results overwrite a newly loaded recording | open |
-| KI-07 | High | Audio | `AudioEngine.start()` ignores Stop; mic can stay open / two streams | open |
-| KI-08 | High | Video | Fast camera switching leaks a live webcam stream | open |
-| KI-09 | High | Overlay bridge | WebSocket bridge accepts any web page (no Origin/Host check) | open |
-| KI-10 | High | Tab playback (V2 tip) | Technique synthesis is per-sample O(contour) and runs on the main thread after every edit | open (estimated cost) |
-| KI-11 | High | Honesty | Techniques detected from audio are not labelled as estimates in table/exports | open |
-| KI-14 | High (macOS) | Scripts | `start.sh` uses `wait -n`, exits at once on macOS bash 3.2 | open |
-| KI-02 | Medium | Windows e2e | e2e defaults to Linux Chrome path and `backend/.venv/bin/python` | open, verified |
-| KI-03 | Medium | Windows e2e | e2e calls `python3` (Windows Store stub) | open, verified |
-| KI-06 | Medium | Tab playback | Three different "note is sounding" models; `playingAt` is O(n²) per frame | open |
-| KI-12 | Medium | Honesty | Editing articulation marks the *position* as user-edited | open |
+| KI-04 | Critical | Analysis UI | Estimated tab positions drawn as MIDI-confirmed | **fixed** (978a563) |
+| KI-01 | High | Windows | `setup.ps1` aborts on PowerShell 5.1 without Python 3.13 | **fixed** (944c80b), probe verified on PS 5.1 |
+| KI-05 | High | Analysis | Stale async results overwrite a newly loaded recording | **fixed** (f296c39) |
+| KI-07 | High | Audio | `AudioEngine.start()` ignores Stop; mic can stay open / two streams | **fixed** (3ebe84f) |
+| KI-08 | High | Video | Fast camera switching leaks a live webcam stream | **fixed** (58680f2) |
+| KI-09 | High | Overlay bridge | WebSocket bridge accepts any web page (no Origin/Host check) | **fixed** (94115a8, d545be1) |
+| KI-10 | High | Tab playback (V2 tip) | Technique synthesis is per-sample O(contour) and runs on the main thread after every edit | **fixed** (53aa230), measured |
+| KI-11 | High | Honesty | Techniques detected from audio are not labelled as estimates in table/exports | **fixed** (0921d56) |
+| KI-14 | High (macOS) | Scripts | `start.sh` uses `wait -n`, exits at once on macOS bash 3.2 | **fixed** (944c80b); not yet run on macOS |
+| KI-02 | Medium | Windows e2e | e2e defaults to Linux Chrome path and `backend/.venv/bin/python` | **fixed** (238e810) |
+| KI-03 | Medium | Windows e2e | e2e calls `python3` (Windows Store stub) | **fixed** (238e810) |
+| KI-06 | Medium | Tab playback | Three different "note is sounding" models; `playingAt` is O(n²) per frame | **fixed** (4f9ee9e) |
+| KI-12 | Medium | Honesty | Editing articulation marks the *position* as user-edited | **fixed** (0921d56) |
 | KI-13 | Medium | Docs | Stale test counts; ARCHITECTURE.md has no Song Studio | open |
 | KI-15 | Medium | Backend security | Pairing hands the token to any local process / LAN when non-loopback | open |
 | KI-16 | Medium | Backend | No bound on decoded size (decompression bomb) | open |
@@ -46,10 +50,10 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 | KI-29 | Medium | Tab playback (V2 tip) | Changing articulation does not change playback | open |
 | KI-30 | Medium | Export | MusicXML hammer-on/pull-off/slide start/stop on the wrong note | open |
 | KI-31 | Medium | Build | Vision assets downloaded without integrity check; silent offline skip | open |
-| KI-32 | Medium | Git | `.gitignore` misses `*.zip`, `.env*`; no `.gitattributes`; branch state | open, verified |
+| KI-32 | Medium | Git | `.gitignore` misses `*.zip`, `.env*`; no `.gitattributes`; branch state | **fixed (partly)** (3173d89): ignore rules + `.gitattributes`; branches await push decision |
 | KI-34 | Medium | Tooling | No hook-dependency lint, no component tests | open |
 | KI-33 | Low | Tooling | `strict` relies on the TS 7 default | open, verified |
-| KI-35 | Low | Windows | Script robustness (exit codes, port readiness, strictPort, ExecutionPolicy) | open |
+| KI-35 | Low | Windows | Script robustness (exit codes, port readiness, strictPort, ExecutionPolicy) | **fixed (partly)** (944c80b); `-Cuda` open |
 | KI-36 | Low | CI | Workflow injection, no `permissions`, no Windows/macOS jobs | open |
 | KI-37 | Low | Backend tests | Two tests fail without torch/demucs instead of skipping | open, verified |
 | KI-38 | Low | Backend deps | Loose pins, no lock; `python-multipart>=0.0.9` | open |
@@ -67,7 +71,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 | KI-50 | Low | Simulation | Simulation timer / pending-tone arrays grow unbounded | open |
 | KI-51 | Low | Export | MIDI export: same-string overlaps, no bends, no program | open |
 | KI-52 | Low | Export | TXT / MusicXML silently drop colliding notes | open |
-| KI-53 | Low | Analysis | Old tab audio survives loading another recording | open |
+| KI-53 | Low | Analysis | Old tab audio survives loading another recording | **fixed** (f296c39) |
 | KI-54 | Low | UI | String number hardcoded as `6 - string` | open |
 | KI-55 | Low | Tab playback (V2 tip) | Harmonics play the fretted pitch | open |
 | KI-56 | Low | Analysis | Tab playback not blocked while live mic listens | open |
@@ -83,7 +87,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 ## Critical
 
 ### KI-04 — Estimated tab positions drawn as MIDI-confirmed on the Analysis fretboard
-- **Severity:** Critical (honesty rule 1). **Status:** fixed in the uncommitted working tree during this audit. **Complexity:** S.
+- **Severity:** Critical (honesty rule 1). **Status:** fixed during the audit, committed in 978a563 (kept through the V2 merge, 4f9ee9e). **Complexity:** S.
 - **Affected files:** `src/pages/AnalysisPage.tsx` (sounding notes, `FretboardView`), `src/guitar/FretboardModel.ts` 214–216, `src/components/NoteMarker.tsx` 100/110.
 - **Root cause:** `livePositions()` treats any `ActiveNote` with `string`/`fret` as exact per-string MIDI (`estimated:false, probability:1` → `confirmed:true`, white ring). The uncommitted "highlight played note" change copied every tab event's estimated string/fret into the `ActiveNote` and forced `modeOverride="exact"`.
 - **Evidence:** FretboardModel 214–216 `if (n.string !== undefined && n.fret !== undefined) return [{…, estimated: false, probability: 1}]`; AnalysisPage set `string: n.string, fret: n.fret` for all events.
@@ -101,6 +105,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Evidence (verified):** the probe loop copied into a PS 5.1 script on this machine (Python 3.12.10 only) threw `No suitable Python runtime found`.
 - **Fix:** run the probe with `$ErrorActionPreference='Continue'` locally (or `cmd /c "py -$v -c ""import sys"" 2>nul"`, or parse `py -0p`). Also add `$LASTEXITCODE` checks (KI-35).
 - **Regression test:** CI job on `windows-latest` with `shell: powershell` running `.\setup.ps1 -NoBackend`, and a backend run with only Python 3.12 installed.
+- **Resolution (944c80b):** `Test-Native` runs each probe with `Continue` scoped to the call; venv, pip, torch, device check and model download fail loudly on a non-zero exit. New `-Check` (prerequisite report, installs nothing) and `-BackendOnly`. Verified on this machine under Windows PowerShell 5.1.26100 with only Python 3.12: the old probe lines still throw `No suitable Python runtime found`; `setup.ps1 -Check` selects `py -3.12`. Test: `src/tests/launch-scripts.test.ts` (runs `-Check` under `powershell.exe` on Windows). The full install path (venv + pip + torch) is exercised in Phase 4; no Windows CI job yet (KI-36).
 
 ### KI-05 — Stale async results overwrite a newly loaded recording
 - **Severity:** High. **Complexity:** S–M.
@@ -109,6 +114,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Evidence:** line 161 `pitchMap ??= await buildPitchMap(signal, …)`; no token in the module.
 - **Fix:** module `let gen = 0`, bumped in `loadRecording`/`openLiveTab`; each async function captures it and discards results when it changed; reset `analyzing`/`reviewing` on load.
 - **Regression test:** fake `analyzeRecording` behind a deferred; start analysis, load file B, resolve → `result === null`, tab empty. Same for `runTabReview` with a counting `buildPitchMap` mock.
+- **Resolution (f296c39):** module generation token bumped by `newSession()` (load / live tab), which also resets `analyzing`, `reviewing`, progress and the cached signal/pitch map; every async step and progress callback checks it. Test `src/tests/analysis-store-race.test.ts` (4 cases, all 4 failed on the old code; 2 more added with KI-10 for the worker render). `BackingController` (same pattern) is not yet changed.
 
 ### KI-07 — `AudioEngine.start()` ignores Stop: mic opens after Stop, two streams can coexist
 - **Severity:** High (privacy/"one stream" rule). **Complexity:** M.
@@ -117,6 +123,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Evidence:** `this.stopped` is only read in `fault()`/`checkHealth()` (lines 236, 254, 266); `start()` sets it false at 112 and proceeds through awaits unchecked.
 - **Fix:** per-call `startToken`; after each await, if superseded/stopped, stop the new stream's tracks, close the context and abort. Assign `this.stream` right after `openInput`.
 - **Regression test:** mocked `getUserMedia` returning a deferred; `start('microphone')` → `stop()` → resolve; assert the track's `stop()` was called and no context is open. Controller-level: device switch before the first stream resolves → at most one live track at any time.
+- **Resolution (3ebe84f):** per-call `startToken` checked after every await; `stop()` bumps it and aborts a pending start (no 4 s worker-ready wait); a superseded start stops its own tracks, worker and context and throws `EngineAbortedError`, which `LiveController` ignores. `this.stream` is set right after the context is created. Test `src/tests/engine-lifecycle.test.ts` (4 cases; 3 failed on the old code, the 4th is the normal start/stop path).
 
 ### KI-08 — Fast camera switching leaks a live webcam stream
 - **Severity:** High (camera light stays on until reload). **Complexity:** S.
@@ -125,6 +132,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Evidence:** `stopCamera(); … await getUserMedia(…); cameraStore.set({ stream, … })`; selects are not disabled while `starting`.
 - **Fix:** module `camToken`; discard (and stop) a stream whose token is stale; disable selects while starting.
 - **Regression test:** two deferred `getUserMedia` calls resolved in either order → exactly one stream with live tracks; start → stop → resolve → `stream === null` and track stopped.
+- **Resolution (58680f2):** module `camToken` bumped by `stopCamera`; a stream that arrives for a stale request has its tracks stopped; the `ended` handler of an old stream no longer clears the current one. Test `src/tests/webcam-lifecycle.test.ts` (4 cases, all failed on the old code). The selects are not disabled while starting (not needed for correctness now).
 
 ### KI-09 — Overlay WebSocket bridge accepts any web page
 - **Severity:** High while `npm run bridge` runs (privacy rule 7; forged overlay content on stream). **Complexity:** S.
@@ -133,6 +141,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Evidence:** upgrade handler checks only `sec-websocket-key` and `upgrade`; the header comment claims "nothing is reachable from the network".
 - **Fix:** on upgrade, allow absent Origin (OBS/CLI) or an allow-list (`http://127.0.0.1:PORT`, `http://localhost:PORT`, `http://localhost:5173`, `--allow-origin`); reject non-local `Host`; optional pairing token; warn on non-loopback `--host`.
 - **Regression test:** Node test: upgrade with `Origin: https://evil.example` → destroyed/403; with local Origin → 101; `Host: attacker.example` → 403.
+- **Resolution (94115a8, d545be1):** Host must be a loopback name on the bridge's port; a browser Origin must be the bridge itself, `localhost`/`127.0.0.1`/`[::1]` on 5173 or 4173, or one passed with `--allow-origin` / `BRIDGE_ALLOWED_ORIGINS`; no Origin (OBS plug-ins, scripts) is allowed; refused upgrades get a raw 403; a non-loopback `--host` prints a warning. Test `src/tests/ws-bridge-security.test.ts` spawns the real bridge (3 cases). The old bridge, run on port 18787, answered 101 to `Origin: https://evil.example` and to `Host: attacker.example`. The e2e overlay check now passes `--allow-origin` for its preview port (README documents the flag). No pairing token (optional in the fix list).
 
 ### KI-10 — V2 tab technique synthesis is expensive and synchronous (V2 tip)
 - **Severity:** High (UI freeze on long tabs; cost estimated, not measured). **Complexity:** M.
@@ -141,6 +150,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Evidence:** `const span = c?.length ? Math.max(...c) - Math.min(...c) : 0;` inside the per-sample function.
 - **Fix:** precompute per-note contour statistics once (closure); run the synth in a worker; cache per-note buffers keyed by note content and re-mix only changed notes.
 - **Regression test:** benchmark/timing budget (e.g. 300 notes with 60-point contours); unit test that `techniqueCents` output is identical before/after refactor.
+- **Resolution (53aa230), measured:** `techniqueCurve(note, prevMidi)` works out the contour statistics once per note. Rendered audio is bit-identical (checksum of a 120-note, 40 s render unchanged; `tab-synth-perf.test.ts` compares against the old function sample by sample). `npm run bench` › tab synth, Node 24, 48 kHz, renderTab + WAV encode, median of 3: 300 notes with 60-point contours **5847 → 506 ms**; 4-min tab, 1000 notes, 70 % with contours **9530 → 1168 ms**; same without contours 710 → 642 ms. Rendering now also runs in a Web Worker (`TabSynthClient` + `workers/TabSynthWorker.ts`, latest request per caller wins, in-thread fallback), so edits no longer block the UI; `renderTabAudio` is async and drops renders for an old tab or session. Not done: per-note buffer caching (each edit still re-renders the whole tab, off the main thread).
 
 ### KI-11 — Techniques detected from audio are not labelled as estimates
 - **Severity:** High (honesty rule 6). **Complexity:** S–M.
@@ -148,6 +158,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Root cause:** `NoteTracker` supplies `estimated`, but it is never stored on `TabEvent`; V2 adds automatic `bend`/`vibrato` labels from contours. Table shows `{n.articulation ?? 'picked'}`; MusicXML writes `<bend-alter>` as notation; exports do not say techniques are estimated.
 - **Fix:** `articulationEstimated?: boolean` on `TabEvent` (cleared by user edit); "(est.)" in the table; note in ASCII/JSON/MusicXML headers.
 - **Regression test:** analysing a synthesised bent note gives `articulationEstimated: true`; `toJson` contains it; ASCII header mentions estimated techniques.
+- **Resolution (0921d56):** `TabEvent.articulationEstimated` is set by the offline analyzer, by live audio notes and by contour-detected bend/vibrato (never for MIDI); the table shows "(est.)"; the ASCII header, JSON (`articulationSource`, top-level note), MusicXML (`miscellaneous-field name="techniques"`) and the print header say when techniques are estimated. Tests `src/tests/technique-honesty.test.ts` (failed on the old code) and the live-path case in `input-state.test.ts`.
 
 ### KI-14 — `start.sh` exits immediately on macOS default bash
 - **Severity:** High for macOS users (MPS is an advertised target). **Complexity:** S.
@@ -156,6 +167,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Evidence:** line 18 `wait -n "${PIDS[@]}"`.
 - **Fix:** portable poll loop (`while kill -0 … ; do sleep 1; done`) or fall back on `BASH_VERSINFO`.
 - **Regression test:** `macos-latest` CI step: `bash start.sh &`, poll `/api/v1/health` and the Vite port, then SIGINT.
+- **Resolution (944c80b):** a `kill -0` poll loop replaces `wait -n`; Vite runs with `--strictPort`. `src/tests/launch-scripts.test.ts` rejects bash ≥ 4 features and CRLF, and runs the script with stub backend/npm processes: it returns about 1 s after the backend exits and stops the web server. Run here with Git Bash 5.3 only; **not yet run on macOS bash 3.2** (no Mac available; KI-36 macOS CI job still open).
 
 ---
 
@@ -168,6 +180,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Evidence (verified):** both pass on Windows only with `CHROME_PATH`, `BACKEND_PYTHON` and a `python3` shim (49/49, 33/33 + 1 skip).
 - **Fix:** probe known Chrome/Edge locations per platform (`process.platform === 'win32'`); use `backend\.venv\Scripts\python.exe` on Windows.
 - **Regression test:** Windows CI job running both e2e suites without env overrides.
+- **Resolution (238e810):** `e2e/platform.mjs` finds Chrome/Edge per OS (or `CHROME_PATH`) and the backend venv's `Scripts\python.exe` / `bin/python`. On this Windows machine `npm run test:e2e` passes 51/51 with only `CHROME_PATH` unset or set. No Windows CI job yet (KI-36).
 
 ### KI-03 — e2e calls `python3`, which is the Microsoft Store stub on Windows
 - **Severity:** Medium. **Complexity:** S.
@@ -176,6 +189,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Evidence (verified):** exit 9009 on this machine.
 - **Fix:** try `process.env.PYTHON`, then `python3`, `python`, `py -3`; or generate the test WAV in Node (the generator is simple synthesis) and drop the Python dependency.
 - **Regression test:** same Windows CI job as KI-02.
+- **Resolution (238e810):** `findPython()` tries `PYTHON`, then `py -3`, `python`, `python3`, and accepts one only if it really reports Python 3, so the Store stub is skipped.
 
 ### KI-06 — Three "note is sounding" models; `playingAt` is O(n²) per frame
 - **Severity:** Medium. **Complexity:** S–M.
@@ -184,6 +198,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Evidence:** a held bass note stops glowing in the ASCII tab when a melody note starts on another string while it is still audible; V2 `tab-glow.test.ts` line 22 locks in that behaviour.
 - **Fix:** one articulation-aware `tabRingEnds(tab)` (local work already has the same-string model), memoised per tab, queried by binary search; drive ASCII glow, table row, fretboard and `renderTab` from it; keep `Set` identity when unchanged; `React.memo` table rows.
 - **Regression test:** random tabs: an id glows exactly when the synth contributes non-zero signal (10 ms sampling); fast vs naive agreement; 5000-note query < 1 ms.
+- **Resolution (4f9ee9e, during the V2 merge):** `src/guitar/TabTiming.ts` (`tabRingEnds`, `buildRingIndex`, `soundingAt`) is the one ring model for the synth, the ASCII glow, the table rows and the fretboard; queries use binary search on a per-tab index. `tab-glow.test.ts` now checks that a held note on another string keeps glowing (the old V2 expectation was the bug), cross-checks glow against the synth's actual output per note, and checks 5000-note fast/naive agreement with < 1 ms per query. Not done: `React.memo` on table rows.
 
 ### KI-12 — Articulation edits mark the position as user-edited
 - **Severity:** Medium (honesty: exported as `positionSource: 'user'`, counted as confirmed, skipped by review). **Complexity:** S.
@@ -191,6 +206,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Root cause / evidence:** `case 'articulation': … { ...t, articulation: e.articulation, edited: true }` — `edited` is documented as "user corrected the position".
 - **Fix:** separate `articulationEdited` flag; `edited` only for `move`.
 - **Regression test:** `applyEdit(tab, {kind:'articulation'})` leaves `edited` undefined; `toJson` still reports `estimated`.
+- **Resolution (0921d56):** the editor sets `articulationEdited` (and clears `articulationEstimated`), never `edited`; JSON gives `articulationSource: 'user'` with `positionSource` unchanged. Because the old flag also kept the tab review from deleting such notes, the review now explicitly never removes a note whose technique the user set (it may still correct its pitch). Tests in `technique-honesty.test.ts`.
 
 ### KI-13 — Stale documentation and test counts
 - **Severity:** Medium (the testing rule requires an accurate README). **Complexity:** S.
@@ -331,6 +347,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
   - Local `feature/fretboard-live-v2` is 6 commits behind origin; local V3 is 3 commits ahead (unpushed); `origin/HEAD` → `main` = V1; no Git identity configured on this machine.
 - **Fix:** add `*.zip`, `.env*`, `coverage/`, `backend/*.egg-info`, `dataset/**/*.{wav,flac,mp3}`; add `.gitattributes` with `*.sh text eol=lf`, `*.ps1 text eol=crlf`; follow BRANCH_INTEGRATION_PLAN.md.
 - **Regression test:** `git check-ignore fretboard-live-source.zip` succeeds; `git ls-files --eol '*.sh'` shows `w/lf` after renormalisation.
+- **Resolution (3173d89), partly:** ignore rules for archives, `.env*`, keys, coverage, egg-info, recordings/audio, model weights and the backend token; `.gitattributes` (`*.sh` LF, `*.ps1` CRLF, binaries). Both zips are ignored; no tracked file became ignored; `start.sh`/`setup.sh` are LF in the working copy. Still open: the branch state (local V3 ahead of origin, integration branch unpushed) awaits the owner's push decision.
 
 ### KI-34 — No hook-dependency lint and no component tests
 - **Severity:** Medium. **Complexity:** M.
@@ -353,6 +370,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Root cause:** no `$LASTEXITCODE` checks for venv/pip/torch; backend started without readiness check (busy port 8765 fails silently → browser-only mode); no `--strictPort` (Vite moves to 5174, which the backend Origin list rejects → 403); README omits ExecutionPolicy; no `-Cuda` switch (PyPI torch on Windows is CPU-only).
 - **Fix:** exit-code checks; poll `/api/v1/health` ~15 s; `--strictPort`; README line `powershell -ExecutionPolicy Bypass -File .\setup.ps1`; optional `-Cuda`.
 - **Regression test:** Windows CI smoke; `start.ps1` fails loudly when 8765 is occupied.
+- **Resolution (944c80b), partly:** exit-code checks in `setup.ps1`; `start.ps1` polls `/api/v1/health` for up to 15 s and warns when the backend exits or does not answer; both start scripts use `--strictPort` (checked: a second Vite on a busy 5173 exits with code 1 instead of moving to 5174); the `setup.ps1` header shows the ExecutionPolicy bypass. Still open: `-Cuda` switch; the busy-8765 path was not reproduced yet (no backend installed at the time).
 
 ### KI-36 — CI workflow hardening
 - **Files:** `.github/workflows/separation-benchmark.yml` 6–10, 36; `.github/workflows/ci.yml`. **Complexity:** S.
@@ -461,6 +479,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Root cause:** `loadRecording`/`openLiveTab` do not revoke/clear `tabAudio`; Play stays enabled and plays the previous tab.
 - **Fix:** revoke and null `tabAudio` on load.
 - **Regression test:** after `renderTabAudio` then `loadRecording`, `revokeObjectURL` called and `tabAudio === null`.
+- **Resolution (f296c39):** `newSession()` revokes and clears `tabAudio`; covered by `analysis-store-race.test.ts` (load and live-tab cases).
 
 ### KI-54 — String number hardcoded as `6 - string`
 - **Files:** `src/pages/AnalysisPage.tsx` (PianoRoll title), `src/components/NoteHistory.tsx` 16. **Complexity:** S.

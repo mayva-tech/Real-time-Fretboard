@@ -16,6 +16,7 @@ Environment for the runs below: cloud Linux container, 4 vCPU Intel Xeon @ 2.1 G
 | Position benchmark (string/fret choice, greedy vs beam) | `npm run bench` → `bench-results/position-<label>.md` |
 | Chord intelligence benchmark (29 voicings: detector, naming, fingering) | `npm run bench` → `bench-results/chord-intel-<label>.md` |
 | Vision fusion (simulated camera) | `npm run bench` → `bench-results/vision-current.md` |
+| Tab synthesis cost (render + WAV encode) | `npm run bench` → `bench-results/tab-synth-<label>.md` |
 | Your own recordings (dataset/README.md) | `DATASET=path npm run bench -- dataset` → `bench-results/dataset-<name>.md` |
 | Performance budgets (asserted, numbers printed) | `npx vitest run src/tests/phase11-perf.test.ts --silent=false` |
 | External-model evaluation | `ML_DIR=/tmp/ml/data npm run bench` (exports signals), run the model, then `ML_DIR=… ML_RESULTS=…json npm run bench` |
@@ -446,6 +447,18 @@ The analysis lag the player feels is the onset latency and the window length fro
 - Median onset latency 56–72 ms
 
 This only shows that the runner works. Real recordings are still needed (dataset/README.md).
+
+## Tab synthesis (KI-10, 2026-12-20)
+
+`npm run bench` → `src/benchmarks/tab-synth.bench.test.ts` (writes `bench-results/tab-synth-<label>.md`). Deterministic tabs from `src/benchmarks/tabSynthCorpus.ts`. It times `renderTab` + `encodeWav16` at 48 kHz, which is the work behind one tab re-render. Median of 3 runs. Windows 11 desktop, Intel CPU with 14 logical processors (model string not reported), 63.5 GB RAM, Node 24.19.
+
+| Scenario | Before (ms) | After per-note curve (ms) |
+|---|---|---|
+| 300 notes, all with 60-point pitch contours | 5847 | 506 |
+| 4-minute tab, 1000 notes, 70 % with 40-point contours | 9530 | 1168 |
+| 4-minute tab, 1000 notes, no contours | 710 | 642 |
+
+The rendered audio is bit-identical before and after: the checksum of a 120-note, 40 s render is unchanged, and `tab-synth-perf.test.ts` compares sample by sample against the old function. After this change the render also runs in a Web Worker, so the numbers above are no longer main-thread blocking time. They are how long it takes for edited tab audio to be ready. The remaining cost is Karplus–Strong synthesis of every note; per-note caching is not implemented.
 
 ## Not measured yet (needs a physical guitar or recordings)
 
