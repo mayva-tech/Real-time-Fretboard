@@ -13,11 +13,12 @@ Full audit: `ENGINEERING_AUDIT.md`. Orientation for a new session: `DEVELOPMENT_
 
 ## Start of every session
 
-1. `git status -sb` and `git branch -vv`. Work normally happens on `feature/ai-song-to-tab-v3`.
+1. `git status -sb` and `git branch -vv`. Work normally happens on `feature/fretboard-live-v3-integrated`
+   (from `integration/v2-v3-20261220`). Do not merge to `main` or push unless the owner asks.
    The local `feature/fretboard-live-v2` branch can be stale; compare with `origin/` before using it.
-2. Read README.md. For V3 read V3_DEVELOPMENT_PLAN.md and V3_BENCHMARKS.md. For V2 history read
-   DEVELOPMENT_PLAN.md and BENCHMARKS.md. CURSOR_PROMPT.md is historical: its V2 backlog and test counts
-   are not current instructions.
+2. Read README.md and `FINAL_COMPLETION_TRACKER.md`. For V3 read V3_DEVELOPMENT_PLAN.md and V3_BENCHMARKS.md.
+   For V2 history read DEVELOPMENT_PLAN.md and BENCHMARKS.md. CURSOR_PROMPT.md is historical: its V2
+   backlog and test counts are not current instructions.
 3. Treat every test count written in a doc as stale; trust the output of `npm test`.
 
 ## Git and safety
@@ -46,8 +47,12 @@ npm run test:e2e:studio     # Song Studio: part A mock backend, part B real back
 cd backend; .venv\Scripts\python -m ruff check .; .venv\Scripts\python -m pytest -q
 ```
 
-Setup / launch: `.\setup.ps1 [-Cpu] [-NoBackend] [-Model]`, then `.\start.ps1`. `setup.ps1` currently fails on
-Windows PowerShell 5.1 unless Python 3.13 is installed (KNOWN_ISSUES KI-01).
+Setup / launch: `.\setup.ps1 [-Cpu] [-NoBackend] [-Model]`, then `.\start.ps1`. KI-01 is fixed for Python 3.12
+on Windows PowerShell 5.1 (`setup.ps1 -BackendOnly -Cpu` verified). Weights live in
+`%LOCALAPPDATA%\fretboard-live\models` (full SHA-256 pinned in `backend/app/services/model_manager.py`).
+
+Camera hand tracking is experimental. Positions from the camera are estimates with uncertainty; never label
+a camera string/fret as confirmed. MediaPipe inference still runs on the UI thread (FPS-capped).
 
 ## Architecture boundaries (keep them)
 
@@ -107,3 +112,17 @@ Windows PowerShell 5.1 unless Python 3.13 is installed (KNOWN_ISSUES KI-01).
 
 - `?debug` exposes `window.fretboardLive = { controller, liveStore, settingsStore }`.
 - `?overlay=1[&bg=transparent|dark|green&orientation=vertical|horizontal&from=5&to=17]` renders the OBS overlay.
+
+## Remaining priorities (do not restart completed work)
+
+See `FINAL_COMPLETION_TRACKER.md` and `KNOWN_ISSUES.md`. Highest remaining after KI-15/16/17/19/22/23:
+
+- P1: KI-24 start-up auto-restart; KI-13 stale docs; monophonic weaknesses in BENCHMARKS.md (string-skip
+  duplicates, octave errors) — change `NoteTracker` only with `npm run bench` vs the recorded F1.
+- P1: KI-25 pagehide/bfcache; KI-20 studio memory (LRU deferred — fights A/B).
+- P2: fingering alternatives UI, OPFS projects, beginner/advanced modes.
+- Blocked without the owner: push, merge to `main`, licensed real songs, physical guitar
+  (`PHYSICAL_GUITAR_CHECKLIST.md`), Mac, NVIDIA GPU.
+
+Pairing (`GET /api/v1/session`) is loopback-only and is forced off on a public bind. The backend must stay on
+`127.0.0.1` by default.

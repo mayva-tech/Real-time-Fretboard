@@ -33,15 +33,15 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 | KI-06 | Medium | Tab playback | Three different "note is sounding" models; `playingAt` is O(n²) per frame | **fixed** (4f9ee9e) |
 | KI-12 | Medium | Honesty | Editing articulation marks the *position* as user-edited | **fixed** (0921d56) |
 | KI-13 | Medium | Docs | Stale test counts; ARCHITECTURE.md has no Song Studio | open |
-| KI-15 | Medium | Backend security | Pairing hands the token to any local process / LAN when non-loopback | open |
-| KI-16 | Medium | Backend | No bound on decoded size (decompression bomb) | open |
-| KI-17 | Medium | Backend | Model verified by 32-bit hash prefix, then `torch.load(weights_only=False)` | open |
+| KI-15 | Medium | Backend security | Pairing hands the token to any local process / LAN when non-loopback | **fixed** |
+| KI-16 | Medium | Backend | No bound on decoded size (decompression bomb) | **fixed** |
+| KI-17 | Medium | Backend | Model verified by 32-bit hash prefix, then `torch.load(weights_only=False)` | **fixed (partly)** |
 | KI-18 | Medium | Backend | Worker thread dies on `OSError`; queue stuck, then permanent 429 | **fixed** (this batch) |
-| KI-19 | Medium | Backend | Cancel vs worker status race | open |
+| KI-19 | Medium | Backend | Cancel vs worker status race | **fixed** |
 | KI-20 | Medium | Studio UI | Full decode for metadata; stem buffers never released | open |
 | KI-21 | Medium | Studio UI | `StemPlayer.dispose()` races in-flight loads; `playing` never resets | **fixed** (this batch) |
-| KI-22 | Medium | Vision | `startVision()` double-start / start-after-stop race | open |
-| KI-23 | Medium | Audio | Polyphonic window is a fixed sample count (rate-dependent) | open |
+| KI-22 | Medium | Vision | `startVision()` double-start / start-after-stop race | **fixed** |
+| KI-23 | Medium | Audio | Polyphonic window is a fixed sample count (rate-dependent) | **fixed** |
 | KI-24 | Medium | Audio | Start-up failure triggers auto-restart loop | open |
 | KI-25 | Medium | Lifecycle | `pagehide` permanently disposes controller (bfcache) | open |
 | KI-26 | Medium | MIDI | Each pitch-bend message causes two store updates | open |
@@ -225,6 +225,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Evidence:** `if origin is None or origin not in s.allowed_origins: raise …; return {"token": s.token}`.
 - **Fix:** force `pairing=False` on non-loopback binds; require loopback `request.client.host` for `/session`; consider a one-time console code; document the trust model.
 - **Regression test:** pytest: allowed Origin from client `192.168.1.5` → 403; `Settings(host="0.0.0.0")` ⇒ pairing off.
+- **Resolution:** `is_loopback_client` (allows Starlette `testclient`) gates `/session`; `Settings.__post_init__` and `from_env` force `pairing=False` on a public bind. Tests: `test_pairing_refused_from_non_loopback_client`, `test_public_bind_forces_pairing_off`. A local process on loopback that can send an Origin header can still fetch the token — paste-from-console remains the stronger option (`FRETBOARD_PAIRING=0`).
 
 ### KI-16 — No bound on decoded audio size
 - **Severity:** Medium (local DoS from a user-chosen file). **Complexity:** M.
@@ -233,6 +234,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Evidence:** line 92 `subprocess.run(cmd, capture_output=True, timeout=600, …)`.
 - **Fix:** `sf.info` checks (≤ 192 kHz, ≤ 2 ch) before reading; FFmpeg `-t max_duration -ac 2` and a byte cap on stdout (or ffprobe first); move the channel check into `decode`.
 - **Regression test:** 8-channel 384 kHz FLAC rejected before `sf.read` (monkeypatched to fail if called); fake endless ffmpeg → bounded `AudioError`.
+- **Resolution:** `_reject_layout` runs on `sf.info` before `sf.read`; FFmpeg is `Popen` with `-t`/`-ac 2` and a stdout byte cap, killed on overrun. Tests: `test_high_rate_multichannel_rejected_before_read`, `test_ffmpeg_stdout_capped`.
 
 ### KI-17 — Model integrity: 32-bit hash prefix, then unsafe pickle load
 - **Severity:** Medium. **Complexity:** S.
@@ -240,6 +242,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Root cause:** download accepted when SHA-256 starts with `34c22ccb` (2³² second preimage), the full hash is then recorded (trust on first use), and the file is loaded with `torch.load(weights_only=False)` (arbitrary code). `urllib` follows redirects to any host.
 - **Fix:** pin the full SHA-256 in `REGISTRY`; refuse redirects off `dl.fbaipublicfiles.com`; try `weights_only=True` with `add_safe_globals` for Demucs classes.
 - **Regression test:** opener returns bytes matching the prefix but not the full hash → status `error`, nothing in the manifest.
+- **Resolution:** `htdemucs_6s.sha256` is pinned to `34c22ccb381c6f9fdbf324f04e1e2fe21aaaf293f5ded163a162697ff9a02ddd`; prefix-only match is not enough when `sha256` is set. `RestrictedRedirectHandler` refuses HTTPS redirects off `dl.fbaipublicfiles.com`. `torch.load(weights_only=False)` remains: Demucs checkpoints are a pickled model and `weights_only=True` cannot load them. Load happens only after `verify()` matches the published digest. Tests: `test_full_hash_mismatch_leaves_nothing`, `test_redirect_off_publisher_host_refused`.
 
 ### KI-18 — Job worker thread can die silently
 - **Severity:** Medium. **Complexity:** S.
@@ -255,6 +258,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Root cause:** check-then-act on a snapshot outside `_lock`; a cancelled job can become `failed` (input purged mid-decode) or come back to `decoding`.
 - **Fix:** atomic `_transition(jid, expected, new)` under the lock; worker claims queued→decoding atomically.
 - **Regression test:** blocking `load_fn`; cancel in the window → final status `cancelled`, `error is None`.
+- **Resolution:** `_claim(queued→decoding)` is atomic; `_update` is a no-op when status is already `cancelled`. Test: `test_cancel_during_blocking_load_stays_cancelled`.
 
 ### KI-20 — Studio browser memory for long songs
 - **Severity:** Medium. **Complexity:** M.
@@ -277,6 +281,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Root cause:** `running` set only after two awaits; two clicks create two MediaPipe trackers (one leaked) and two frame loops; `stopVision()` during the awaits is ignored.
 - **Fix:** cache the tracker promise; start token bumped by `stopVision`; guard on `status === 'loading'`.
 - **Regression test:** fake tracker factory behind a deferred: two starts → factory called once, one loop; start → stop → resolve → status `off`.
+- **Resolution:** `startGen` token, cached `trackerPromise`, `setTrackerFactoryForTests`. Duplicate `mediaTime` frames are skipped; hands decay/clear after ~300 ms; `disposeVision` closes a tracker that resolved after stop. MediaPipe `detectForVideo` still runs on the UI thread (the API takes `HTMLVideoElement`); FPS cap is the mitigation. Camera evidence remains an estimate and does not confirm a physical string. Tests: `src/tests/vision-lifecycle.test.ts`.
 
 ### KI-23 — Polyphonic analysis window depends on the device sample rate
 - **Severity:** Medium (poly accuracy and benchmarks silently differ at 44.1/96 kHz). **Complexity:** M.
@@ -284,6 +289,7 @@ trigger; **Low** = hardening, correctness edge case, or cleanup. Complexity: S (
 - **Root cause:** fixed 8192-sample frame every `round(2048/hop)` hops: 170 ms at 48 kHz, 85 ms at 96 kHz (≈ 5.9 Hz bins vs 4.9 Hz semitone at E2).
 - **Fix:** window = next pow2 ≥ 0.17·sr (grow ring for 96 kHz); cadence from a target period.
 - **Regression test:** E2+G#2 strum via `synthPluck` at 44.1/48/96 kHz in poly mode: both notes found; analyses/s within ±10 %.
+- **Resolution:** `polyAnalysisWindow` / `polyHopEvery` keep ~170 ms of audio and ~42.7 ms cadence at 44.1/48/96 kHz; the analysis ring grows when the window exceeds 16 384 samples. Test: `KI-23 poly window follows sample rate` in `src/tests/poly.test.ts`. Monophonic fast-solo weaknesses (string-skip duplicates, octave errors) are unchanged — see BENCHMARKS.md.
 
 ### KI-24 — Start-up failure triggers auto-restart
 - **Severity:** Medium. **Complexity:** S.

@@ -141,7 +141,7 @@ export function VisionPanel() {
       </div>
       <p className="text-[11px] text-zinc-500">
         Audio still decides the pitch; the camera only re-weights where on the neck it is played. Fingertip positions are estimates
-        ({FINGERTIPS.length} fingertips, thumb ignored): the camera cannot tell a pressed finger from a hovering one, and hidden or fast-moving fingers are less certain (wider circles).
+        ({FINGERTIPS.length} fingertips, thumb ignored): the camera cannot tell a pressed finger from a hovering one, cannot identify the exact physical string, and hidden or fast-moving fingers are less certain (wider circles).
         Gains were measured on simulated camera data only; see BENCHMARKS.md.
       </p>
     </div>

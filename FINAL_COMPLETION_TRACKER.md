@@ -71,15 +71,15 @@ No confirmed critical or high issue remains open except KI-14's macOS run (Block
 |---|---|---|
 | KI-02, KI-03, KI-06, KI-12 | Tested | already fixed |
 | KI-13 | Not started | stale docs / test counts |
-| KI-15 | Not started | pairing token trust |
-| KI-16 | Not started | decoded-size bound |
-| KI-17 | Not started | full SHA-256 + `weights_only` |
+| KI-15 | Tested | loopback client + pairing off on public bind |
+| KI-16 | Tested | sf.info layout check; FFmpeg stdout cap |
+| KI-17 | Tested (partly) | full SHA-256 pinned; redirects off publisher refused; pickle load remains after hash verify |
 | KI-18 | Tested | worker survives OSError; `/health` has `worker_alive` |
-| KI-19 | Not started | cancel vs worker status |
+| KI-19 | Tested | `_claim` queued→decoding; cancel during `load_fn` stays cancelled |
 | KI-20 | Deferred | LRU eviction fights A/B instant switch; metadata decode still open |
 | KI-21 | Tested | dispose generation token; playing false at end; aux TAB clock |
-| KI-22 | Not started | vision start race |
-| KI-23 | Not started | poly window vs sample rate |
+| KI-22 | Tested | startGen + tracker promise; stale mediaTime skip; 300 ms hand decay |
+| KI-23 | Tested | poly window ≥ 170 ms at 44.1/48/96 kHz; cadence ±10 % |
 | KI-24 | Not started | auto-restart loop |
 | KI-25 | Not started | pagehide / bfcache |
 | KI-26, KI-27 | Not started | MIDI |
@@ -138,7 +138,7 @@ Address only items with a clear user or safety benefit. KI-35 partly fixed; KI-3
 | H Dual fretboard / overlay polish | Implemented (partial) | overlay must stay mic-free |
 | I Learn-any-song / adaptive / highway | Not started | |
 | J Mixer completeness / lead-rhythm / projects | Partial | mixer exists; no OPFS projects; no fake lead/rhythm stems |
-| K Profiling / long-song memory / camera | Not started | KI-20 related |
+| K Profiling / long-song memory / camera | Partial | KI-22 start race + stale frames Tested; MediaPipe still on UI thread; KI-20 deferred |
 
 ---
 

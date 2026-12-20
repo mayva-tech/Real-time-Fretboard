@@ -114,9 +114,13 @@ export function buildBoardMap(cal: FretboardCalibration): BoardMap | string {
   });
   if (!signs.every((s) => s === signs[0]) || signs[0] === 0) return 'The four points do not form a fretboard shape. Check the order: nut low, nut high, fret low, fret high.';
   const X = fretX(cal.refFret);
-  const toBoard = solveHomography(quad, [{ x: 0, y: 0 }, { x: X, y: 0 }, { x: X, y: 1 }, { x: 0, y: 1 }]);
+  const boardPts = [{ x: 0, y: 0 }, { x: X, y: 0 }, { x: X, y: 1 }, { x: 0, y: 1 }];
+  const toBoard = solveHomography(quad, boardPts);
   const toImage = toBoard && invertH(toBoard);
   if (!toBoard || !toImage) return 'The calibration points are degenerate. Mark them again.';
+  let err = 0;
+  for (let i = 0; i < 4; i++) err = Math.max(err, dist(applyH(toImage, boardPts[i]), quad[i]));
+  if (err > 3) return 'The calibration did not reconstruct the marked points. Mark them again more carefully.';
   return { cal, toBoard, toImage };
 }
 

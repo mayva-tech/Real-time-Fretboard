@@ -89,9 +89,9 @@ export class AudioProcessor {
 
   constructor(cfg: ProcessorConfig) {
     this.cfg = { ...cfg, range: cfg.range ?? DEFAULT_RANGE };
-    this.ring = new Float32Array(16384);
+    this.ring = new Float32Array(analysisRingSize(this.cfg.sampleRate, this.windowSize));
     this.frame = new Float32Array(this.windowSize);
-    this.polyFrame = new Float32Array(8192);
+    this.polyFrame = new Float32Array(polyAnalysisWindow(this.cfg.sampleRate));
     this.detector = this.makeDetector();
     this.gate = new NoiseGate(cfg.gateDb);
     this.tracker = new NoteTracker({ ...cfg.tracker, a4: cfg.a4, clarityThreshold: cfg.clarityThreshold });
@@ -116,7 +116,10 @@ export class AudioProcessor {
 
   private makePoly(): PolyphonicDetector {
     const r = this.range;
-    return new PolyphonicDetector({ sampleRate: this.cfg.sampleRate, a4: this.cfg.a4, minMidi: r.minMidi, maxMidi: r.maxMidi });
+    return new PolyphonicDetector({
+      sampleRate: this.cfg.sampleRate, windowSize: polyAnalysisWindow(this.cfg.sampleRate),
+      a4: this.cfg.a4, minMidi: r.minMidi, maxMidi: r.maxMidi,
+    });
   }
 
   /** Detector-level info for diagnostics and tests. */
@@ -148,12 +151,17 @@ export class AudioProcessor {
     if (impact === 'detector') return [];
 
     // full: rebuild / reset everything that holds history
+    const rs = analysisRingSize(next.sampleRate, win);
+    if (rs !== this.ring.length) {
+      this.ring = new Float32Array(rs);
+      this.write = 0;
+      this.filled = 0;
+    }
+    const pn = polyAnalysisWindow(next.sampleRate);
+    if (pn !== this.polyFrame.length) this.polyFrame = new Float32Array(pn);
     this.fusion.reset();
-    if (next.mode === 'poly' || next.mode === 'auto') {
-      if (this.poly) this.poly.setRange(this.range.minMidi, this.range.maxMidi, next.a4);
-      else this.poly = this.makePoly();
-      this.poly.reset();
-    } else this.poly = null;
+    if (next.mode === 'poly' || next.mode === 'auto') this.poly = this.makePoly();
+    else this.poly = null;
     this.lastPoly = [];
     this.hopCount = 0;
     return this.tracker.reset();
@@ -198,11 +206,12 @@ export class AudioProcessor {
     let freshPoly: PolyNote[] | null = null;
     if (this.poly) {
       this.hopCount++;
-      const every = Math.max(1, Math.round(2048 / samples.length));
-      if (this.hopCount % every === 0 && this.filled >= 8192) {
+      const polyN = this.polyFrame.length;
+      const every = polyHopEvery(this.cfg.sampleRate, samples.length);
+      if (this.hopCount % every === 0 && this.filled >= polyN) {
         const p0 = now();
         if (gateOpen) {
-          this.copyLatest(this.polyFrame, 8192);
+          this.copyLatest(this.polyFrame, polyN);
           this.lastPoly = this.poly.detect(this.polyFrame);
         } else {
           this.lastPoly = [];
@@ -246,4 +255,25 @@ export class AudioProcessor {
 
 function defaultNow(): number {
   return typeof performance !== 'undefined' ? performance.now() : Date.now();
+}
+
+/** Polyphonic analysis window: next power of two ≥ 170 ms (KI-23). */
+export function polyAnalysisWindow(sampleRate: number): number {
+  const min = Math.ceil(0.17 * sampleRate);
+  let n = 8192;
+  while (n < min) n *= 2;
+  return n;
+}
+
+/** Hops between poly analyses so the cadence stays ~42.7 ms (2048 samples at 48 kHz). */
+export function polyHopEvery(sampleRate: number, hopSamples: number): number {
+  const targetSec = 2048 / 48000;
+  return Math.max(1, Math.round((targetSec * sampleRate) / hopSamples));
+}
+
+function analysisRingSize(sampleRate: number, windowSize: number): number {
+  let n = 16384;
+  const need = Math.max(windowSize, polyAnalysisWindow(sampleRate));
+  while (n < need) n *= 2;
+  return n;
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PolyphonicDetector } from '../audio/PolyphonicDetector';
+import { AudioProcessor, polyAnalysisWindow, polyHopEvery } from '../audio/AudioProcessor';
 import { synthPluck } from '../audio/ToneGenerator';
 import { midiToFreq, midiToNoteName } from '../utils/FrequencyUtils';
 import { detectChords } from '../theory/ChordEngine';
@@ -49,5 +50,36 @@ describe('EXPERIMENTAL polyphonic detection on synthetic chords', () => {
   it('feeds chord recognition: C3 E3 G3 → C', () => {
     const found = analyse([48, 52, 55]);
     expect(detectChords(found)[0]?.symbol).toBe('C');
+  });
+});
+
+describe('KI-23 poly window follows sample rate', () => {
+  it('keeps ~170 ms at 44.1/48/96 kHz, finds E2+G#2, and holds analyses/s within 10%', () => {
+    const hop = 512;
+    const rates = [44100, 48000, 96000];
+    const perSec: number[] = [];
+    for (const sr of rates) {
+      const win = polyAnalysisWindow(sr);
+      expect(win / sr).toBeGreaterThanOrEqual(0.17);
+      expect(win / sr).toBeLessThan(0.35);
+      const every = polyHopEvery(sr, hop);
+      perSec.push(sr / (every * hop));
+      const e2 = synthPluck(midiToFreq(40), sr, 1.0, 0.45, 40);
+      const gs2 = synthPluck(midiToFreq(44), sr, 1.0, 0.45, 44);
+      const sig = new Float32Array(Math.min(e2.length, gs2.length));
+      for (let i = 0; i < sig.length; i++) sig[i] = e2[i] + gs2[i];
+      const p = new AudioProcessor({
+        sampleRate: sr, bufferSize: 2048, algorithm: 'mpm', gateDb: -52, clarityThreshold: 0.85, a4: 440, mode: 'poly',
+      });
+      const pcs = new Set<number>();
+      for (let o = 0; o + hop <= sig.length; o += hop) {
+        const f = p.push(sig.subarray(o, o + hop), (o + hop) / sr);
+        for (const n of f.poly ?? []) pcs.add(n.midi % 12);
+      }
+      expect(pcs.has(40 % 12), `E2 missing at ${sr}`).toBe(true);
+      expect(pcs.has(44 % 12), `G#2 missing at ${sr}`).toBe(true);
+    }
+    const mean = perSec.reduce((a, b) => a + b, 0) / perSec.length;
+    for (const a of perSec) expect(Math.abs(a - mean) / mean).toBeLessThanOrEqual(0.10);
   });
 });
