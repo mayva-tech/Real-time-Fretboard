@@ -135,6 +135,27 @@ Request: in Recording Analysis, play the generated tab, play it together with th
   - With a simulated band (bass on every beat, held chord, noise hits): 53% fixed, 30% of extra notes removed, 2 of 768 correct notes harmed.
 - ⚠️ Heuristic. The "agreement" percentage shown is the review's own criterion (notes it would leave alone), not ground truth. A note masked by other instruments can be judged wrongly, and pitches missing from the tab are not added (in a band mix they would mostly be other instruments). Not yet checked on a real recording. The synth is a plucked-string model, not an amp/guitar simulation; bends and vibrato are played at the fretted pitch.
 
+### Glowing tab numbers and Play tab (user request, 2026-12-17)
+
+- ✅ The ASCII tab is laid out with each note's column (`layoutAsciiTab`; `toAsciiTab` gives the same text) and rendered by `components/AsciiTab.tsx`. The fret number being played glows yellow and is kept in view inside the tab box.
+- ✅ Recording Analysis: glows during playback (Recording, Tab or Both), from each note's start until it ends or the next note starts (`playingAt`); chord notes glow together. A **Play tab** button in the Tablature editor plays the generated tab from the playback position.
+- ✅ Live Fretboard: the number glows during *Play back* of the live tab, and while listening the notes sounding now glow.
+- Tests: unit (`tab-glow.test.ts`) and two browser checks (51/51).
+
+### Hard-to-press frets on the thick strings (user request, 2026-12-17)
+
+- ✅ The tab does not use frets above 17 on the lowest string or above 19 on the next two (standard tuning: low E, A, D); such a note goes to a thinner string. Shared helper `tabPositions` / `comfortFrets` in `FretboardMapper.ts`, used by the beam tracker, the V1 greedy estimator, chord shapes (`solveFingering`), the tab review and the live fallback. A pitch is never dropped: if no other position exists, the high one is kept.
+- ✅ Settings → Position estimation → *Hard-to-press frets on thick strings*: Avoid (default) / Allow, both limits adjustable. Fretboard highlighting (all positions of a pitch) and the manual "move to" choices are not limited.
+- Tests: unit (tracker, chord solver, defaults). Position benchmark numbers are unchanged (the corpora never use those frets).
+
+### Techniques in tab playback (user request, 2026-12-20)
+
+- ✅ **Pitch contour per note** (`guitar/PitchContour.ts`): cents from the written note every 20 ms, recorded from the pitch tracker while a single note sounds, live (`LiveController`, stored on the tab entry at note-off; picked notes whose contour shows a bend or vibrato get that articulation) and in Recording Analysis (`TabEvent.pitchCents`, plus `bendCents`).
+- ✅ **Bend chains joined** (`mergeBendChains`): the single-note tracker follows a bend about 75 cents, then re-anchors, so a whole-tone bend arrived as A3 → Bb3 → B3 "hammer-ons". Analysis now joins a chain into one bent note when the pitch glides continuously through each link; real hammer-ons and slides over frets (pitch jumps) are kept apart. Not done for the live tab yet (its entries are already shown); there each piece plays its own part of the glide.
+- ✅ **Technique synth** (`analysis/TabSynth.ts`): the pitch follows the measured contour (bend, release, vibrato as played); otherwise templates: vibrato ±30 cents at 5.5 Hz, bend to the measured amount or a whole tone, slide gliding in from the previous note on the string. Hammer-on/pull-off/slide without pick attack; palm mute dark and short; harmonic bell-like (natural harmonics are not detected from audio: set them in the editor, tab mark `*`, MusicXML `<harmonic>`). MusicXML bends now carry the measured amount.
+- ✅ Used by Recording Analysis (Tab / Both / Play tab) and by the live tab's *Play back*, which now renders audio through an audio element (no longer the simulation engine, so playback never feeds the detector) and glows notes from the audio clock.
+- Tests: pitch of rendered bends/vibrato/contours measured by autocorrelation; a rendered bend analysed back keeps its bend and plays back bent; chain joining; 321 unit, 51/51 browser.
+
 ## Phase 4 — Polyphonic chord intelligence ✅ (detector gain not achieved; documented)
 
 All numbers are in BENCHMARKS.md.

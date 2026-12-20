@@ -1,4 +1,5 @@
 import { midiToNoteName } from '../utils/FrequencyUtils';
+import { buildRingIndex, soundingAt, type RingIndex } from './TabTiming';
 
 export interface TabEvent {
   id: number;
@@ -25,6 +26,10 @@ export interface TabEvent {
   audioTime?: number;
   /** where the note came from */
   source?: 'live' | 'simulation' | 'midi' | 'file';
+  /** largest bend while the note sounded (cents above the fretted note), when measured */
+  bendCents?: number;
+  /** pitch contour (cents from `midi`, every PITCH_STEP s from the start), when measured: bends, vibrato, slides as played */
+  pitchCents?: number[];
   /** what the tab review changed: pitch moved an octave or a semitone, or the length */
   reviewed?: 'octave' | 'semitone' | 'length';
 }
@@ -39,8 +44,20 @@ export interface TabOptions {
 
 const DEFAULT_OPTS: TabOptions = { tempo: 90, subdivision: 4, measuresPerLine: 4, beatsPerMeasure: 4 };
 
-/** Render six-string ASCII tablature (top line = highest string). */
-export function toAsciiTab(events: TabEvent[], tuning: number[], opts: Partial<TabOptions> = {}): string {
+/** Ids of the notes sounding at time t, using the same ring model as the tab synth (see TabTiming). */
+export function playingAt(tab: TabEvent[] | RingIndex, t: number): Set<number> {
+  const index = Array.isArray(tab) ? buildRingIndex(tab) : tab;
+  return new Set(soundingAt(index, t).map((n) => n.id));
+}
+
+/** One rendered tab line and where each note's mark sits in it (for highlighting). */
+export interface TabLine {
+  text: string;
+  notes: { id: number; col: number; len: number }[];
+}
+
+/** Lay out six-string ASCII tablature (top line = highest string), keeping note positions. */
+export function layoutAsciiTab(events: TabEvent[], tuning: number[], opts: Partial<TabOptions> = {}): TabLine[] {
   const o = { ...DEFAULT_OPTS, ...opts };
   const strings = tuning.length;
   const slot = 60 / o.tempo / o.subdivision;
@@ -49,6 +66,7 @@ export function toAsciiTab(events: TabEvent[], tuning: number[], opts: Partial<T
   const measures = Math.max(1, Math.ceil((lastSlot + 1) / slotsPerMeasure));
   const cell = 3;
   const grid: string[][] = Array.from({ length: strings }, () => Array(measures * slotsPerMeasure).fill('-'.repeat(cell)));
+  const ids: (number | undefined)[][] = Array.from({ length: strings }, () => []);
   const used = new Map<string, number>();
   for (const e of [...events].sort((a, b) => a.start - b.start)) {
     let s = Math.round(e.start / slot);
@@ -56,25 +74,37 @@ export function toAsciiTab(events: TabEvent[], tuning: number[], opts: Partial<T
     while (used.has(`${e.string}:${s}`)) s++;
     if (s >= grid[0].length) continue;
     used.set(`${e.string}:${s}`, 1);
-    const mark = `${e.fret}${articulationMark(e.articulation)}${e.confirmed ? '' : ''}`;
+    const mark = `${e.fret}${articulationMark(e.articulation)}`;
     grid[strings - 1 - e.string][s] = mark.padEnd(cell, '-').slice(0, cell);
+    ids[strings - 1 - e.string][s] = e.id;
   }
   const names = tuning.map((m) => midiToNoteName(m).replace(/\d+$/, '')).reverse();
   const width = Math.max(...names.map((n) => n.length));
-  const lines: string[] = [];
+  const estimated = events.some((e) => !e.confirmed && !e.edited);
+  const lines: TabLine[] = [{ text: `Fretboard Live tab · ${o.tempo} BPM · ${estimated ? 'ESTIMATED positions (audio)' : 'confirmed positions'}`, notes: [] }, { text: '', notes: [] }];
   for (let m0 = 0; m0 < measures; m0 += o.measuresPerLine) {
     for (let r = 0; r < strings; r++) {
-      let line = `${names[r].padStart(width)}|`;
+      let text = `${names[r].padStart(width)}|`;
+      const notes: TabLine['notes'] = [];
       for (let m = m0; m < Math.min(measures, m0 + o.measuresPerLine); m++) {
-        line += grid[r].slice(m * slotsPerMeasure, (m + 1) * slotsPerMeasure).join('') + '|';
+        for (let k = m * slotsPerMeasure; k < (m + 1) * slotsPerMeasure; k++) {
+          const id = ids[r][k];
+          if (id !== undefined) notes.push({ id, col: text.length, len: grid[r][k].replace(/-+$/, '').length });
+          text += grid[r][k];
+        }
+        text += '|';
       }
-      lines.push(line);
+      lines.push({ text, notes });
     }
-    lines.push('');
+    lines.push({ text: '', notes: [] });
   }
-  const estimated = events.some((e) => !e.confirmed && !e.edited);
-  const header = `Fretboard Live tab · ${o.tempo} BPM · ${estimated ? 'ESTIMATED positions (audio)' : 'confirmed positions'}`;
-  return [header, '', ...lines].join('\n').trimEnd() + '\n';
+  while (lines.length && lines[lines.length - 1].text === '') lines.pop();
+  return lines;
+}
+
+/** Render six-string ASCII tablature (top line = highest string). */
+export function toAsciiTab(events: TabEvent[], tuning: number[], opts: Partial<TabOptions> = {}): string {
+  return layoutAsciiTab(events, tuning, opts).map((l) => l.text).join('\n') + '\n';
 }
 
 function articulationMark(a?: string): string {
@@ -83,6 +113,7 @@ function articulationMark(a?: string): string {
     case 'pull-off': return 'p';
     case 'slide': return '/';
     case 'bend': return 'b';
+    case 'harmonic': return '*';
     case 'vibrato': return '~';
     case 'palm-mute': return 'm';
     default: return '';
@@ -180,7 +211,8 @@ export function toMusicXml(events: TabEvent[], tuning: number[], tempo: number, 
     const tech = [`<string>${tuning.length - e.string}</string>`, `<fret>${e.fret}</fret>`];
     if (e.articulation === 'hammer-on') tech.push('<hammer-on type="start">H</hammer-on>');
     if (e.articulation === 'pull-off') tech.push('<pull-off type="start">P</pull-off>');
-    if (e.articulation === 'bend') tech.push('<bend><bend-alter>2</bend-alter></bend>');
+    if (e.articulation === 'bend') tech.push(`<bend><bend-alter>${Math.max(0.5, Math.round((e.bendCents ?? 200) / 50) / 2)}</bend-alter></bend>`);
+    if (e.articulation === 'harmonic') tech.push('<harmonic><natural/></harmonic>');
     const orn = e.articulation === 'vibrato' ? '<ornaments><wavy-line type="start"/></ornaments>' : '';
     const slide = e.articulation === 'slide' ? '<slide type="start"/>' : '';
     return `      <note>${chord ? '<chord/>' : ''}<pitch><step>${STEP[pc]}</step>${ALTER[pc] ? `<alter>${ALTER[pc]}</alter>` : ''}<octave>${oct}</octave></pitch><duration>${dur}</duration><voice>1</voice><type>${type}</type>${DOTTED.has(dur) ? '<dot/>' : ''}<notations>${slide}${orn}<technical>${tech.join('')}</technical></notations></note>`;

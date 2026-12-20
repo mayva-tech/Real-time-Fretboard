@@ -169,7 +169,16 @@ export function SettingsPage() {
               {s.handSpanLimit && <div className="w-40"><Slider ariaLabel="Maximum fret stretch" testId="hand-span-frets" value={s.handSpanFrets} min={3} max={6} step={1} onChange={(v) => setSettings({ handSpanFrets: v })} /></div>}
             </div>
           </Field>
-          <p className="text-[11px] text-zinc-500">Hand span: generated tab keeps fretted notes played close together within this many frets, so it can be fingered without impossible stretches; open strings are exempt and a slide on one string may travel. A real jump is still allowed when no in-span fingering exists. Applies to the beam engine (live tab and recording analysis).</p>
+          <Field label="Hard-to-press frets on thick strings" hint={s.comfortLimit ? `lowest ≤ ${s.comfortLowFret}, next two ≤ ${s.comfortMidFret}` : 'off'}>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+              <Select ariaLabel="Thick-string fret limit" testId="comfort-limit" value={s.comfortLimit ? 'on' : 'off'} onChange={(v) => setSettings({ comfortLimit: v === 'on' })} options={[{ value: 'on', label: 'Avoid' }, { value: 'off', label: 'Allow' }]} />
+              {s.comfortLimit && <>
+                <label className="flex w-44 items-center gap-2">Low string ≤ {s.comfortLowFret}<Slider ariaLabel="Highest fret on the lowest string" testId="comfort-low" value={s.comfortLowFret} min={10} max={s.fretCount} step={1} onChange={(v) => setSettings({ comfortLowFret: v })} /></label>
+                <label className="flex w-44 items-center gap-2">Next two ≤ {s.comfortMidFret}<Slider ariaLabel="Highest fret on the next two strings" testId="comfort-mid" value={s.comfortMidFret} min={10} max={s.fretCount} step={1} onChange={(v) => setSettings({ comfortMidFret: v })} /></label>
+              </>}
+            </div>
+          </Field>
+          <p className="text-[11px] text-zinc-500">Hand span: generated tab keeps fretted notes played close together within this many frets, so it can be fingered without impossible stretches; open strings are exempt and a slide on one string may travel. A real jump is still allowed when no in-span fingering exists. Applies to the beam engine (live tab and recording analysis). Thick-string limit: the tab plays those notes on a thinner string instead (standard tuning: low E up to fret 17, A and D up to 19); it applies to every engine, chords and the tab review.</p>
           <p className="text-[11px] text-zinc-500">Positions are estimates from pitch and phrase continuity. With several paths kept, later notes can revise the tablature of earlier ones; the live display is never moved backwards.</p>
           <div className="flex items-center gap-2 text-xs text-zinc-400">
             <span data-testid="learned-count">Learned corrections: {learned}</span>

@@ -13,11 +13,12 @@ import { PositionPreferences } from '../guitar/PositionPreferences';
 import { TimbreModel } from '../guitar/TimbreModel';
 import { solveFingering } from '../guitar/ChordFingering';
 import type { EstimatorContext } from '../guitar/PositionEstimator';
+import { ContourRecorder, contourTechnique } from '../guitar/PitchContour';
 import { TechniqueDetector } from '../guitar/TechniqueDetector';
 import { patternPositions } from '../guitar/FretboardModel';
-import { positionsForMidi } from '../guitar/FretboardMapper';
+import { tabPositions } from '../guitar/FretboardMapper';
 import { midiToNoteName, midiToFreq } from '../utils/FrequencyUtils';
-import { liveStore, settingsStore, settingsHandSpan, EMPTY_DIAG, type ActiveNote, type DetectionInfo, type Settings, type Source, type HistoryItem } from './AppStore';
+import { liveStore, settingsStore, settingsHandSpan, settingsMaxFrets, EMPTY_DIAG, type ActiveNote, type DetectionInfo, type Settings, type Source, type HistoryItem } from './AppStore';
 import { OverlayBridge } from './OverlayBridge';
 import {
   acceptsNote, describeInputState, looksLikeUsbInterface, transition,
@@ -67,6 +68,8 @@ class Controller {
   /** fretboard-position estimation (multi-hypothesis tracker or V1 greedy fallback) */
   positions = new PositionService(typeof window !== 'undefined' ? PositionPreferences.load() : new PositionPreferences());
   technique = new TechniqueDetector();
+  /** pitch contour of each sounding single note (by note id), stored on its tab entry at note-off */
+  private contours = new Map<number, ContourRecorder>();
   overlay = new OverlayBridge();
   private listeners = new Set<Listener>();
   private pitchListeners = new Set<PitchListener>();
@@ -423,6 +426,12 @@ class Controller {
 
     if (frame.tracker.activeMidi !== null && mode === 'mono') {
       const tech = this.technique.update(frame.time, frame.tracker.cents);
+      const held = liveStore.get().activeNotes.find((a) => a.source !== 'midi' && a.midi === frame.tracker.activeMidi);
+      if (held) {
+        let rec = this.contours.get(held.id);
+        if (!rec) { rec = new ContourRecorder(frame.time); this.contours.set(held.id, rec); }
+        rec.push(frame.time, frame.tracker.cents);
+      }
       this.pitchListeners.forEach((l) => l(now, frame.tracker.freq, frame.tracker.cents, frame.tracker.activeMidi));
       if (now - this.lastTrackerPush > 50) {
         this.lastTrackerPush = now;
@@ -571,7 +580,7 @@ class Controller {
       return;
     }
     const s = settingsStore.get();
-    const res = solveFingering(notes.map((n) => n.midi), { tuning: s.tuning, fretCount: s.fretCount, capo: s.capo, hand: this.positions.hand });
+    const res = solveFingering(notes.map((n) => n.midi), { tuning: s.tuning, fretCount: s.fretCount, capo: s.capo, hand: this.positions.hand, maxFrets: settingsMaxFrets(s) });
     const best = res.fingerings[0];
     if (!best) {
       liveStore.set({ chordShape: { shape: null, fingers: 0, barre: null, weight: 0, ambiguous: true, reason: res.reason ?? 'no playable fingering', alternatives: 0 } });
@@ -725,6 +734,7 @@ class Controller {
       // a locked region, the chosen playing range, or else the visible part of the neck when the view is narrowed
       range: s.regionLock ?? (s.positionMode === 'range' ? s.playRange : s.viewRange[0] > 0 || s.viewRange[1] < s.fretCount ? s.viewRange : null),
       style: s.playingStyle, pattern: s.showScale ? patternPositions(s) ?? undefined : undefined,
+      maxFrets: settingsMaxFrets(s),
     };
   }
 
@@ -840,7 +850,7 @@ class Controller {
       if (a.source === n.source && a.midi === n.midi && (n.source !== 'midi' || a.string === n.string)) this.noteOffById(a.id);
     }
     const l = liveStore.get();
-    const pos = n.string !== undefined ? { string: n.string, fret: n.fret! } : n.estimate ? { string: n.estimate.string, fret: n.estimate.fret } : positionsForMidi(n.midi, s)[0];
+    const pos = n.string !== undefined ? { string: n.string, fret: n.fret! } : n.estimate ? { string: n.estimate.string, fret: n.estimate.fret } : tabPositions(n.midi, { ...s, maxFrets: settingsMaxFrets(s) })[0];
     const heat = { ...l.heat };
     if (pos) heat[`${pos.string}:${pos.fret}`] = (heat[`${pos.string}:${pos.fret}`] ?? 0) + 1;
     const hist = [...l.pcHistogram];
@@ -878,11 +888,14 @@ class Controller {
     if (!a) return;
     const end = performance.now();
     const dur = (end - a.start) / 1000;
+    const pitchCents = this.contours.get(id)?.finish();
+    this.contours.delete(id);
+    const bendCents = pitchCents ? Math.max(...pitchCents) : 0;
     liveStore.set({
       activeNotes: l.activeNotes.filter((x) => x.id !== id),
       released: [...l.released.filter((r) => end - r.end < 3000).slice(-8), { ...a, end }],
       history: l.history.map((h) => (h.id === id ? { ...h, duration: dur } : h)),
-      tab: l.tab.map((t) => (t.id === id ? { ...t, duration: dur } : t)),
+      tab: l.tab.map((t) => (t.id === id ? { ...t, duration: dur, ...(pitchCents ? { pitchCents } : {}), ...(bendCents >= 30 ? { bendCents } : {}), ...(t.articulation === 'picked' && contourTechnique(pitchCents) ? { articulation: contourTechnique(pitchCents)! } : {}) } : t)),
     });
     this.emit({ type: 'off', midi: a.midi, cents: a.cents, freq: a.freq, time: end, source: a.source });
     this.broadcast();

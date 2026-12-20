@@ -1,4 +1,4 @@
-import { positionsForMidi, inRange, type Position } from './FretboardMapper';
+import { tabPositions, inRange, type Position } from './FretboardMapper';
 import type { EstimatorContext, Estimate, RankedPosition } from './PositionEstimator';
 
 /**
@@ -234,7 +234,7 @@ export class PositionTracker {
 
   private step(beam: Hyp[], o: Obs, index: number): Hyp[] {
     const { ctx } = o;
-    let cands = positionsForMidi(o.midi, { tuning: ctx.tuning, fretCount: ctx.fretCount, capo: ctx.capo });
+    let cands = tabPositions(o.midi, { tuning: ctx.tuning, fretCount: ctx.fretCount, capo: ctx.capo, maxFrets: ctx.maxFrets });
     if (ctx.range) {
       const inside = cands.filter((p) => inRange(p, ctx.range!, ctx.capo));
       if (inside.length) cands = inside;

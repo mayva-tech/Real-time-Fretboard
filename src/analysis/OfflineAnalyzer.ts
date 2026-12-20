@@ -4,6 +4,8 @@ import type { PitchAlgorithm } from '../audio/PitchDetector';
 import { rangeFor } from '../audio/InstrumentRange';
 import { trackerFor, type ProfileId, type TrackerParams } from '../audio/DetectionProfiles';
 import { PositionService } from '../guitar/PositionService';
+import { ContourRecorder, PITCH_STEP } from '../guitar/PitchContour';
+import { comfortFrets } from '../guitar/FretboardMapper';
 import { DEFAULT_HAND_SPAN, type HandSpan } from '../guitar/PositionTracker';
 import { PositionPreferences } from '../guitar/PositionPreferences';
 import type { PlayingStyle } from '../guitar/PositionEstimator';
@@ -36,6 +38,8 @@ export interface AnalyzeOptions {
   style?: PlayingStyle;
   /** playable-hand limit for the string/fret choice (undefined = DEFAULT_HAND_SPAN, null = off) */
   handSpan?: HandSpan | null;
+  /** highest comfortable fret per string (see comfortFrets); undefined = default 17/19, null = off */
+  maxFrets?: number[] | null;
   /** progress 0..1 */
   onProgress?: (p: number) => void;
   /** awaited every ~0.5 s of audio so a long file does not freeze the page */
@@ -55,6 +59,8 @@ export interface AnalyzedNote {
   /** largest bend while the note sounded (cents above the fretted note) */
   bendCents: number;
   vibrato: boolean;
+  /** pitch contour (cents from midi every PITCH_STEP s), single-note mode only; see guitar/PitchContour */
+  pitchCents?: number[];
   string: number;
   fret: number;
   /** position-estimator score of the chosen string/fret (heuristic) */
@@ -107,12 +113,13 @@ export async function analyzeRecording(signal: Float32Array, o: AnalyzeOptions):
   const open = new Map<number, (typeof raw)[number]>(); // midi → open note
   let nextId = 1;
   let monoOpen: (typeof raw)[number] | null = null;
+  let contour: ContourRecorder | null = null;
   const yieldHops = Math.max(1, Math.round((0.5 * o.sampleRate) / HOP));
   const hops = Math.floor(signal.length / HOP);
   let rmsPeak = 1e-6;
 
   const openNote = (midi: number, time: number, velocity: number, confidence: number, articulation: string) => {
-    const n = { id: nextId++, midi, start: time, end: time, velocity, confidence, articulation, bendCents: 0, vibrato: false };
+    const n: (typeof raw)[number] = { id: nextId++, midi, start: time, end: time, velocity, confidence, articulation, bendCents: 0, vibrato: false };
     raw.push(n);
     return n;
   };
@@ -126,6 +133,7 @@ export async function analyzeRecording(signal: Float32Array, o: AnalyzeOptions):
         if (ev.type === 'noteOn') {
           if (monoOpen) { monoOpen.end = ev.time; finishTech(); }
           monoOpen = openNote(ev.midi, ev.time, ev.velocity, ev.confidence, ev.articulation);
+          contour = new ContourRecorder(ev.time);
           tech.noteOn(ev.midi, ev.time, ev.articulation, ev.estimated);
         } else if (monoOpen && ev.midi === monoOpen.midi) {
           monoOpen.end = ev.time;
@@ -135,6 +143,7 @@ export async function analyzeRecording(signal: Float32Array, o: AnalyzeOptions):
       }
       if (monoOpen) {
         const st = tech.update(t, f.tracker.cents);
+        if (f.tracker.activeMidi === monoOpen.midi) contour?.push(t, f.tracker.cents);
         monoOpen.bendCents = Math.max(monoOpen.bendCents, f.tracker.bendCents || 0, st.bend.active ? st.bend.currentCents : 0);
         if (st.vibrato.detected) monoOpen.vibrato = true;
       }
@@ -164,15 +173,19 @@ export async function analyzeRecording(signal: Float32Array, o: AnalyzeOptions):
     }
   }
   const duration = signal.length / o.sampleRate;
-  if (monoOpen) monoOpen.end = duration;
+  if (monoOpen) { monoOpen.end = duration; finishTech(); }
   for (const n of open.values()) n.end = duration;
+  if (o.mode === 'mono') mergeBendChains(raw);
 
   function finishTech() {
+    if (monoOpen && contour) monoOpen.pitchCents = contour.finish();
+    contour = null;
     tech.noteOff();
   }
 
   // bends and vibrato override the attack articulation in the tab
   for (const n of raw) {
+    if (n.pitchCents) n.bendCents = Math.max(n.bendCents, ...n.pitchCents);
     if (n.bendCents >= 80) n.articulation = 'bend';
     else if (n.vibrato && n.articulation === 'picked') n.articulation = 'vibrato';
     (n as { attack?: number }).attack = undefined;
@@ -193,7 +206,8 @@ export async function analyzeRecording(signal: Float32Array, o: AnalyzeOptions):
 
   const positions = new PositionService(new PositionPreferences());
   positions.configure('beam', o.hypotheses ?? 16, o.handSpan === undefined ? DEFAULT_HAND_SPAN : o.handSpan);
-  const ctx = { tuning: o.tuning, fretCount: o.fretCount, capo: o.capo, range: null, style: o.style ?? 'balanced' } as const;
+  const maxFrets = o.maxFrets === undefined ? comfortFrets(o.tuning.length, o.fretCount, 17, 19) : o.maxFrets;
+  const ctx = { tuning: o.tuning, fretCount: o.fretCount, capo: o.capo, range: null, style: o.style ?? 'balanced', maxFrets } as const;
   const placed = new Map<number, { string: number; fret: number; score: number }>();
   const notes: AnalyzedNote[] = [];
   const chords: AnalyzedChord[] = [];
@@ -202,7 +216,7 @@ export async function analyzeRecording(signal: Float32Array, o: AnalyzeOptions):
     if (g.length >= 2) {
       const gid = ++groupId;
       const midis = g.map((n) => n.midi);
-      const fing = solveFingering(midis, { tuning: o.tuning, fretCount: o.fretCount, capo: o.capo, hand: positions.hand });
+      const fing = solveFingering(midis, { tuning: o.tuning, fretCount: o.fretCount, capo: o.capo, hand: positions.hand, maxFrets });
       const best = fing.fingerings[0];
       for (const n of g) {
         const p = best?.positions.find((q) => q.midi === n.midi);
@@ -238,12 +252,50 @@ export async function analyzeRecording(signal: Float32Array, o: AnalyzeOptions):
   return { notes: notes.filter((n) => n.string >= 0), chords, duration, procMs, speed: duration / Math.max(1e-3, procMs / 1000) };
 }
 
+type ChainNote = { midi: number; start: number; end: number; articulation: string; bendCents: number; vibrato: boolean; pitchCents?: number[] };
+
+/**
+ * The single-note tracker follows a bend only so far, then re-anchors on the next
+ * semitone: one bent note arrives as a chain (A3 → Bb3 → B3, each "hammer-on").
+ * Joins such chains back into one bent note. A link is joined only when the pitch
+ * glides continuously through it: the next note starts where the previous ended
+ * (no pick), at most 2 semitones away, and the previous note's own pitch was already
+ * moving ≥ 40 cents that way (a slide over frets or a real hammer-on jumps instead).
+ */
+export function mergeBendChains<T extends ChainNote>(raw: T[]): void {
+  const step = PITCH_STEP;
+  for (let i = 0; i < raw.length - 1; i++) {
+    const a = raw[i];
+    while (i + 1 < raw.length) {
+      const b = raw[i + 1];
+      const ca = a.pitchCents, cb = b.pitchCents;
+      const off = (b.midi - a.midi) * 100; // b's note, in cents from the chain's first note
+      if (!ca || ca.length < 3 || !cb?.length || b.articulation === 'picked' || b.midi === a.midi || Math.abs(off) > 400) break;
+      if (b.start - a.end > 0.03) break;
+      const aEnd = ca[ca.length - 1], slope = aEnd - ca[Math.max(0, ca.length - 4)];
+      // still gliding at the end, continuous into b, and a real bend (≥ 40 cents) so far
+      if (Math.abs(slope) < 15 || Math.abs(off + cb[0] - aEnd) > 60 || Math.abs(aEnd - ca[0]) < 40) break;
+      // join: b's contour continues a's, shifted by the interval
+      const at = Math.round((b.start - a.start) / step);
+      const joined = ca.slice(0, at);
+      while (joined.length < at) joined.push(joined[joined.length - 1] ?? 0);
+      for (const v of cb) joined.push(v + off);
+      a.pitchCents = joined;
+      a.end = b.end;
+      a.vibrato = a.vibrato || b.vibrato;
+      a.bendCents = Math.max(a.bendCents, ...joined);
+      raw.splice(i + 1, 1);
+    }
+  }
+}
+
 /** Tablature events (estimated positions) from an analysis. */
 export function toTabEvents(notes: AnalyzedNote[]): TabEvent[] {
   return notes.map((n) => ({
     id: n.id, midi: n.midi, string: n.string, fret: n.fret, start: n.start, duration: Math.max(0, n.end - n.start),
     confirmed: false, articulation: n.articulation, velocity: n.velocity, velocityEstimated: true,
     detectionConfidence: n.confidence, positionScore: n.positionScore, audioTime: n.start, source: 'file' as const,
+    ...(n.bendCents >= 30 ? { bendCents: Math.round(n.bendCents) } : {}), ...(n.pitchCents ? { pitchCents: n.pitchCents } : {}),
   }));
 }
 
