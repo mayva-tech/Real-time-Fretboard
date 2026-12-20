@@ -47,6 +47,20 @@ const COLUMNS = 1200;
 let signal: Float32Array | null = null;
 let pitchMap: PitchMap | null = null;
 let history = new TabHistory();
+/** bumped whenever the recording (or live tab) changes; async work started under an older value is discarded */
+let gen = 0;
+
+/** Start a new session: invalidate pending work and drop everything derived from the previous one. */
+function newSession(): number {
+  gen++;
+  const { url, tabAudio } = analysisStore.get();
+  if (url) URL.revokeObjectURL(url);
+  if (tabAudio) URL.revokeObjectURL(tabAudio.url);
+  signal = null;
+  pitchMap = null;
+  analysisStore.set({ tabAudio: null, analyzing: false, progress: 0, reviewing: false, reviewProgress: 0 });
+  return gen;
+}
 
 function syncHistory(): void {
   analysisStore.set({ tab: history.current, canUndo: history.canUndo, canRedo: history.canRedo });
@@ -65,15 +79,14 @@ export function computePeaks(x: Float32Array, columns = COLUMNS): Float32Array {
 }
 
 export async function loadRecording(file: Blob, name: string): Promise<void> {
-  const prev = analysisStore.get().url;
-  if (prev) URL.revokeObjectURL(prev);
-  analysisStore.set({ name, url: URL.createObjectURL(file), result: null, harmony: [], peaks: null, error: null, progress: 0, duration: 0, review: null });
-  pitchMap = null;
+  const g = newSession();
+  analysisStore.set({ name, url: URL.createObjectURL(file), result: null, harmony: [], peaks: null, error: null, duration: 0, review: null });
   history = new TabHistory();
   syncHistory();
   try {
     const ctx = new OfflineAudioContext(1, 1, SR); // decodeAudioData resamples to the context rate
     const buf = await ctx.decodeAudioData(await file.arrayBuffer());
+    if (g !== gen) return;
     const mono = new Float32Array(buf.length);
     for (let c = 0; c < buf.numberOfChannels; c++) {
       const ch = buf.getChannelData(c);
@@ -82,6 +95,7 @@ export async function loadRecording(file: Blob, name: string): Promise<void> {
     signal = mono;
     analysisStore.set({ duration: mono.length / SR, sampleRate: SR, peaks: computePeaks(mono) });
   } catch (e) {
+    if (g !== gen) return;
     signal = null;
     analysisStore.set({ error: `This file cannot be decoded by the browser (${(e as Error).message}).` });
   }
@@ -89,6 +103,7 @@ export async function loadRecording(file: Blob, name: string): Promise<void> {
 
 export async function runAnalysis(): Promise<void> {
   if (!signal || analysisStore.get().analyzing) return;
+  const g = gen;
   const s = settingsStore.get();
   const mode = analysisStore.get().mode;
   analysisStore.set({ analyzing: true, progress: 0, error: null });
@@ -97,13 +112,15 @@ export async function runAnalysis(): Promise<void> {
       sampleRate: SR, tuning: s.tuning, fretCount: s.fretCount, capo: s.capo, a4: s.a4, mode,
       profile: s.detectionProfile, customTracker: s.customTracker, algorithm: s.algorithm, bufferSize: s.bufferSize,
       gateDb: s.gateDb, clarityThreshold: s.clarityThreshold, style: s.playingStyle, handSpan: settingsHandSpan(s), maxFrets: settingsMaxFrets(s),
-      onProgress: (p) => analysisStore.set({ progress: p }),
+      onProgress: (p) => { if (g === gen) analysisStore.set({ progress: p }); },
       yieldEvery: () => new Promise((r) => setTimeout(r, 0)),
     });
+    if (g !== gen) return;
     history = new TabHistory(toTabEvents(result.notes));
     analysisStore.set({ result, analyzing: false, progress: 1, review: null });
     syncHistory();
   } catch (e) {
+    if (g !== gen) return;
     analysisStore.set({ analyzing: false, error: `Analysis failed: ${(e as Error).message}` });
   }
 }
@@ -111,7 +128,9 @@ export async function runAnalysis(): Promise<void> {
 /** EXPERIMENTAL: chord estimate of the whole recording (major/minor triads). */
 export async function runHarmony(): Promise<void> {
   if (!signal) return;
-  analysisStore.set({ harmony: await estimateChords(signal, SR, { yieldEvery: () => new Promise((r) => setTimeout(r, 0)) }) });
+  const g = gen;
+  const harmony = await estimateChords(signal, SR, { yieldEvery: () => new Promise((r) => setTimeout(r, 0)) });
+  if (g === gen) analysisStore.set({ harmony });
 }
 
 export function editTab(e: TabEdit): void { history.apply(e); syncHistory(); }
@@ -120,10 +139,7 @@ export function redoTab(): void { history.redo(); syncHistory(); }
 
 /** Open the live tablature in the editor (no recording attached). */
 export function openLiveTab(): void {
-  const prev = analysisStore.get().url;
-  if (prev) URL.revokeObjectURL(prev);
-  signal = null;
-  pitchMap = null;
+  newSession();
   const tab = liveStore.get().tab;
   const t0 = tab.length ? tab[0].start : 0;
   history = new TabHistory(tab.map((t) => ({ ...t, start: t.start - t0 })));
@@ -155,14 +171,19 @@ export function canReview(): boolean {
 export async function runTabReview(): Promise<void> {
   const st = analysisStore.get();
   if (!signal || st.reviewing || !st.tab.length) return;
+  const g = gen;
   analysisStore.set({ reviewing: true, reviewProgress: 0, error: null });
   try {
     const s = settingsStore.get();
-    pitchMap ??= await buildPitchMap(signal, SR, { a4: s.a4, onProgress: (p) => analysisStore.set({ reviewProgress: p }), yieldEvery: () => new Promise((r) => setTimeout(r, 0)) });
-    const r = reviewTab(pitchMap, analysisStore.get().tab, { tuning: s.tuning, fretCount: s.fretCount, capo: s.capo, span: settingsHandSpan(s), maxFrets: settingsMaxFrets(s) });
+    // never `pitchMap ??= await …`: that would store the old recording's map after a new load
+    const map = pitchMap ?? await buildPitchMap(signal, SR, { a4: s.a4, onProgress: (p) => { if (g === gen) analysisStore.set({ reviewProgress: p }); }, yieldEvery: () => new Promise((r) => setTimeout(r, 0)) });
+    if (g !== gen) return;
+    pitchMap = map;
+    const r = reviewTab(map, analysisStore.get().tab, { tuning: s.tuning, fretCount: s.fretCount, capo: s.capo, span: settingsHandSpan(s), maxFrets: settingsMaxFrets(s) });
     if (r.passes.some((p) => p.pitch + p.octave + p.removed + p.length > 0)) editTab({ kind: 'replace', events: r.tab });
     analysisStore.set({ reviewing: false, reviewProgress: 1, review: { before: r.before, after: r.after, passes: r.passes } });
   } catch (e) {
+    if (g !== gen) return;
     analysisStore.set({ reviewing: false, error: `Tab review failed: ${(e as Error).message}` });
   }
 }
