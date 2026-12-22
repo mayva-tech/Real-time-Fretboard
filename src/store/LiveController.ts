@@ -13,7 +13,7 @@ import { PositionPreferences } from '../guitar/PositionPreferences';
 import { TimbreModel } from '../guitar/TimbreModel';
 import { solveFingering } from '../guitar/ChordFingering';
 import type { EstimatorContext } from '../guitar/PositionEstimator';
-import { ContourRecorder, contourTechnique } from '../guitar/PitchContour';
+import { ContourRecorder, contourTechnique, sustainedBend } from '../guitar/PitchContour';
 import { TechniqueDetector } from '../guitar/TechniqueDetector';
 import { patternPositions } from '../guitar/FretboardModel';
 import { tabPositions } from '../guitar/FretboardMapper';
@@ -890,7 +890,7 @@ class Controller {
     const dur = (end - a.start) / 1000;
     const pitchCents = this.contours.get(id)?.finish();
     this.contours.delete(id);
-    const bendCents = pitchCents ? Math.max(...pitchCents) : 0;
+    const bendCents = sustainedBend(pitchCents);
     liveStore.set({
       activeNotes: l.activeNotes.filter((x) => x.id !== id),
       released: [...l.released.filter((r) => end - r.end < 3000).slice(-8), { ...a, end }],

@@ -4,7 +4,7 @@ import type { PitchAlgorithm } from '../audio/PitchDetector';
 import { rangeFor } from '../audio/InstrumentRange';
 import { trackerFor, type ProfileId, type TrackerParams } from '../audio/DetectionProfiles';
 import { PositionService } from '../guitar/PositionService';
-import { ContourRecorder, PITCH_STEP } from '../guitar/PitchContour';
+import { ContourRecorder, PITCH_STEP, sustainedBend } from '../guitar/PitchContour';
 import { comfortFrets } from '../guitar/FretboardMapper';
 import { DEFAULT_HAND_SPAN, type HandSpan } from '../guitar/PositionTracker';
 import { PositionPreferences } from '../guitar/PositionPreferences';
@@ -185,7 +185,9 @@ export async function analyzeRecording(signal: Float32Array, o: AnalyzeOptions):
 
   // bends and vibrato override the attack articulation in the tab
   for (const n of raw) {
-    if (n.pitchCents) n.bendCents = Math.max(n.bendCents, ...n.pitchCents);
+    // single notes: the bend is what the measured contour holds (the tracker's own bend flag also fires briefly
+    // while it hands over to the next note, which made plain notes look bent)
+    if (o.mode === 'mono') n.bendCents = sustainedBend(n.pitchCents);
     if (n.bendCents >= 80) n.articulation = 'bend';
     else if (n.vibrato && n.articulation === 'picked') n.articulation = 'vibrato';
     (n as { attack?: number }).attack = undefined;
@@ -283,7 +285,7 @@ export function mergeBendChains<T extends ChainNote>(raw: T[]): void {
       a.pitchCents = joined;
       a.end = b.end;
       a.vibrato = a.vibrato || b.vibrato;
-      a.bendCents = Math.max(a.bendCents, ...joined);
+      a.bendCents = Math.max(a.bendCents, sustainedBend(joined));
       raw.splice(i + 1, 1);
     }
   }

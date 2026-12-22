@@ -8,6 +8,7 @@ import { TabHistory, type TabEdit } from '../guitar/TabEditor';
 import { renderTab } from './TabSynth';
 import { buildPitchMap, reviewTab, type PitchMap, type ReviewPass } from './TabReview';
 import { encodeWav16 } from '../benchmarks/dataset';
+import { panFocus } from './GuitarFocus';
 
 /** State of the recording-analysis page (Phase 7). Kept outside React so it survives page switches. */
 export interface AnalysisState {
@@ -33,18 +34,29 @@ export interface AnalysisState {
   reviewProgress: number;
   /** last tab review: agreement before/after and what each pass changed */
   review: { before: number; after: number; passes: ReviewPass[] } | null;
+  /** guitar focus for full-band stereo recordings (see GuitarFocus): find the panned guitar, use a set position, or off */
+  focus: 'auto' | 'manual' | 'off';
+  /** guitar position for manual focus, -1 (left) … 1 (right) */
+  focusPan: number;
+  /** what the last analysis used: stereo file?, the guitar position, and a playable URL of the focused audio */
+  focusInfo: { stereo: boolean; pan: number | null; url: string | null } | null;
 }
 
 export const analysisStore = createStore<AnalysisState>({
   name: null, url: null, duration: 0, sampleRate: 48000, peaks: null, mode: 'mono', analyzing: false, progress: 0,
   result: null, harmony: [], tab: [], canUndo: false, canRedo: false, tempo: 90, error: null,
   tabAudio: null, reviewing: false, reviewProgress: 0, review: null,
+  focus: 'auto', focusPan: 0, focusInfo: null,
 });
 export const useAnalysis = <S,>(sel: (s: AnalysisState) => S) => useStore(analysisStore, sel);
 
 const SR = 48000;
 const COLUMNS = 1200;
 let signal: Float32Array | null = null;
+/** the two channels of a stereo file (null for mono) */
+let stereo: [Float32Array, Float32Array] | null = null;
+/** the signal the notes were detected in (the focused guitar, or the mix) */
+let analysed: Float32Array | null = null;
 let pitchMap: PitchMap | null = null;
 let history = new TabHistory();
 
@@ -67,7 +79,9 @@ export function computePeaks(x: Float32Array, columns = COLUMNS): Float32Array {
 export async function loadRecording(file: Blob, name: string): Promise<void> {
   const prev = analysisStore.get().url;
   if (prev) URL.revokeObjectURL(prev);
-  analysisStore.set({ name, url: URL.createObjectURL(file), result: null, harmony: [], peaks: null, error: null, progress: 0, duration: 0, review: null });
+  const prevFocus = analysisStore.get().focusInfo?.url;
+  if (prevFocus) URL.revokeObjectURL(prevFocus);
+  analysisStore.set({ name, url: URL.createObjectURL(file), result: null, harmony: [], peaks: null, error: null, progress: 0, duration: 0, review: null, focusInfo: null });
   pitchMap = null;
   history = new TabHistory();
   syncHistory();
@@ -80,6 +94,8 @@ export async function loadRecording(file: Blob, name: string): Promise<void> {
       for (let i = 0; i < ch.length; i++) mono[i] += ch[i] / buf.numberOfChannels;
     }
     signal = mono;
+    stereo = buf.numberOfChannels >= 2 ? [buf.getChannelData(0).slice(), buf.getChannelData(1).slice()] : null;
+    analysed = null;
     analysisStore.set({ duration: mono.length / SR, sampleRate: SR, peaks: computePeaks(mono) });
   } catch (e) {
     signal = null;
@@ -90,14 +106,28 @@ export async function loadRecording(file: Blob, name: string): Promise<void> {
 export async function runAnalysis(): Promise<void> {
   if (!signal || analysisStore.get().analyzing) return;
   const s = settingsStore.get();
-  const mode = analysisStore.get().mode;
+  const { mode, focus, focusPan } = analysisStore.get();
   analysisStore.set({ analyzing: true, progress: 0, error: null });
   try {
-    const result = await analyzeRecording(signal, {
+    // guitar focus (stereo only): keep what sits at the guitar's place in the stereo image
+    let input = signal;
+    let info: AnalysisState['focusInfo'] = { stereo: !!stereo, pan: null, url: null };
+    if (stereo && focus !== 'off') {
+      const f = await panFocus(stereo[0], stereo[1], SR, { pan: focus === 'manual' ? focusPan : null, onProgress: (p) => analysisStore.set({ progress: p * 0.3 }), yieldEvery: () => new Promise((r) => setTimeout(r, 0)) });
+      input = f.signal;
+      info = { stereo: true, pan: f.pan, url: URL.createObjectURL(new Blob([encodeWav16(f.signal, SR) as Uint8Array<ArrayBuffer>], { type: 'audio/wav' })) };
+    }
+    const old = analysisStore.get().focusInfo?.url;
+    if (old) URL.revokeObjectURL(old);
+    analysed = input;
+    pitchMap = null;
+    analysisStore.set({ focusInfo: info });
+    const base = analysisStore.get().focusInfo?.pan !== null ? 0.3 : 0;
+    const result = await analyzeRecording(input, {
       sampleRate: SR, tuning: s.tuning, fretCount: s.fretCount, capo: s.capo, a4: s.a4, mode,
       profile: s.detectionProfile, customTracker: s.customTracker, algorithm: s.algorithm, bufferSize: s.bufferSize,
       gateDb: s.gateDb, clarityThreshold: s.clarityThreshold, style: s.playingStyle, handSpan: settingsHandSpan(s), maxFrets: settingsMaxFrets(s),
-      onProgress: (p) => analysisStore.set({ progress: p }),
+      onProgress: (p) => analysisStore.set({ progress: base + (1 - base) * p }),
       yieldEvery: () => new Promise((r) => setTimeout(r, 0)),
     });
     history = new TabHistory(toTabEvents(result.notes));
@@ -123,11 +153,13 @@ export function openLiveTab(): void {
   const prev = analysisStore.get().url;
   if (prev) URL.revokeObjectURL(prev);
   signal = null;
+  stereo = null;
+  analysed = null;
   pitchMap = null;
   const tab = liveStore.get().tab;
   const t0 = tab.length ? tab[0].start : 0;
   history = new TabHistory(tab.map((t) => ({ ...t, start: t.start - t0 })));
-  analysisStore.set({ name: 'Live tablature', url: null, peaks: null, result: null, harmony: [], review: null, duration: tab.length ? tab[tab.length - 1].start - t0 + 1 : 0, error: null });
+  analysisStore.set({ name: 'Live tablature', url: null, peaks: null, result: null, harmony: [], review: null, focusInfo: null, duration: tab.length ? tab[tab.length - 1].start - t0 + 1 : 0, error: null });
   syncHistory();
 }
 
@@ -158,7 +190,7 @@ export async function runTabReview(): Promise<void> {
   analysisStore.set({ reviewing: true, reviewProgress: 0, error: null });
   try {
     const s = settingsStore.get();
-    pitchMap ??= await buildPitchMap(signal, SR, { a4: s.a4, onProgress: (p) => analysisStore.set({ reviewProgress: p }), yieldEvery: () => new Promise((r) => setTimeout(r, 0)) });
+    pitchMap ??= await buildPitchMap(analysed ?? signal, SR, { a4: s.a4, onProgress: (p) => analysisStore.set({ reviewProgress: p }), yieldEvery: () => new Promise((r) => setTimeout(r, 0)) });
     const r = reviewTab(pitchMap, analysisStore.get().tab, { tuning: s.tuning, fretCount: s.fretCount, capo: s.capo, span: settingsHandSpan(s), maxFrets: settingsMaxFrets(s) });
     if (r.passes.some((p) => p.pitch + p.octave + p.removed + p.length > 0)) editTab({ kind: 'replace', events: r.tab });
     analysisStore.set({ reviewing: false, reviewProgress: 1, review: { before: r.before, after: r.after, passes: r.passes } });

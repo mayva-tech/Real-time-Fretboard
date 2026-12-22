@@ -32,6 +32,11 @@ export class ContourRecorder {
       if (b?.length) { const s = [...b].sort((x, y) => x - y); last = s[s.length >> 1]; }
       raw.push(last);
     }
+    // the tracker keeps the note while the next one already sounds: a jump (> 60 cents in one
+    // step, far faster than a bend or a slide-in) in the last 100 ms is the next note, not this one
+    for (let i = Math.max(1, raw.length - 5); i < raw.length; i++) {
+      if (Math.abs(raw[i] - raw[i - 1]) > 60) { raw.length = i; break; }
+    }
     const out = raw.map((v, i) => {
       const w = [raw[i - 1] ?? v, v, raw[i + 1] ?? v].sort((x, y) => x - y);
       return Math.round(w[1]);
@@ -49,10 +54,18 @@ export function contourAt(c: number[], t: number): number {
   return c[i] + (c[i + 1] - c[i]) * (x - i);
 }
 
-/** Technique a contour shows: a bend (≥ 80 cents up) or vibrato (≥ 3 swings of ≥ 15 cents around the mean), else null. */
+/** Highest pitch held for at least 4 steps (80 ms), in cents: a bend, not a momentary glitch. */
+export function sustainedBend(c: number[] | undefined): number {
+  if (!c || c.length < 4) return 0;
+  let best = 0;
+  for (let i = 0; i + 4 <= c.length; i++) best = Math.max(best, Math.min(c[i], c[i + 1], c[i + 2], c[i + 3]));
+  return best;
+}
+
+/** Technique a contour shows: a bend (≥ 80 cents up, held ≥ 80 ms) or vibrato (≥ 3 swings of ≥ 15 cents around the mean), else null. */
 export function contourTechnique(c: number[] | undefined): 'bend' | 'vibrato' | null {
   if (!c?.length) return null;
-  if (Math.max(...c) >= 80) return 'bend';
+  if (sustainedBend(c) >= 80) return 'bend';
   const mean = c.reduce((a, b) => a + b, 0) / c.length;
   let swings = 0, side = 0;
   for (const v of c) {

@@ -316,6 +316,9 @@ try {
   await page.click('[data-testid=analysis-run]');
   await page.waitForSelector('[data-testid=tab-table] tbody tr', { timeout: 20000 });
   const anotes = await page.$$eval('[data-testid=tab-table] tbody tr', (rows) => rows.map((r) => r.children[1].textContent));
+  const focusMsg = await page.textContent('[data-testid=focus-info]').catch(() => '');
+  check('Analysis: guitar focus reports a mono file honestly (focus needs stereo)', /mono recording/.test(focusMsg), focusMsg.slice(0, 100));
+
   check('Recording analysis transcribes the test file (E2 A2 E4 E5 A3)', ['E2', 'A2', 'E4', 'E5', 'A3'].every((n) => anotes.includes(n)) && anotes.length <= 7, anotes.join(' '));
   await page.click('[data-testid=tab-table] tbody tr:nth-child(3)'); // E4: jump there and select it
   await page.waitForTimeout(150);

@@ -270,6 +270,24 @@ About 60% of the flagged notes are injected wrong notes; the rest are real notes
 
 The band is synthetic: a plucked bass on every beat, a held A-minor chord (sines) and decaying noise hits. Tuning: an earlier variant without the onset ("starts here") tests and the repeated-note rule harmed 11 of 192 correct notes in the clean band mix (2 seeds) (mostly octave-down moves onto bass harmonics); the shipped rules harm 1. Not measured on real recordings.
 
+### Guitar focus in a full-band mix (2026-12-22)
+
+`src/benchmarks/mixBenchmark.ts`, single-note analysis, 96 BPM eighths, 3 phrases per mix with 2.5 s rests, clean + distorted guitar × 3 seeds (288 guitar notes per row). Band: plucked bass, electric-piano chords (panned right), voice-like melody (sawtooth through vowel formants, 5.5 Hz vibrato) and drums (centre).
+
+| Guitar | Signal | TP | FP | Precision | Recall | F1 |
+|---|---|---|---|---|---|---|
+| 60% left | whole mix | 69 | 147 | 0.32 | 0.24 | 0.27 |
+| | guitar focus (Auto) | 228 | 104 | 0.69 | 0.79 | 0.74 |
+| | side channel (L−R), for reference | 202 | 49 | 0.80 | 0.70 | 0.75 |
+| 80% right | whole mix | 64 | 151 | 0.30 | 0.22 | 0.25 |
+| | guitar focus (Auto) | 227 | 162 | 0.58 | 0.79 | 0.67 |
+| centre | whole mix | 80 | 144 | 0.36 | 0.28 | 0.31 |
+| | guitar focus (Auto) | 82 | 153 | 0.35 | 0.28 | 0.31 |
+| alone | mono | 242 | 47 | 0.84 | 0.84 | 0.84 |
+| | guitar focus (Auto) | 242 | 47 | 0.84 | 0.84 | 0.84 |
+
+Side (L−R) removes everything in the centre and is near-ideal only because these synthetic centre parts are perfectly centred; it fails completely on a centred guitar, so it is not offered as the automatic choice.
+
 ## Phase 4 — chord intelligence benchmark (§18–20)
 
 `npm run bench` → `bench-results/chord-intel-<label>.md` (`chord-intel.bench.test.ts`, voicings in `chordCorpus.ts`).

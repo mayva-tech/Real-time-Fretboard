@@ -15,6 +15,10 @@ import { KEY_NAMES } from '../theory/NoteUtils';
 import { useLive } from '../store/AppStore';
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+function panLabel(p: number): string {
+  return Math.abs(p) < 0.1 ? 'centre' : `${Math.round(Math.abs(p) * 100)}% ${p < 0 ? 'left' : 'right'}`;
+}
+
 const ARTICULATIONS = ['picked', 'hammer-on', 'pull-off', 'slide', 'bend', 'vibrato', 'palm-mute', 'harmonic'];
 
 /**
@@ -32,8 +36,8 @@ export function AnalysisPage() {
   const [loop, setLoop] = useState<[number, number] | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [win, setWin] = useState(10);
-  // what to hear: the recording, the generated tab played back, or both together
-  const [listenSel, setListen] = useState<'recording' | 'tab' | 'both'>('recording');
+  // what to hear: the recording (or the focused guitar), the generated tab played back, or both together
+  const [listenSel, setListen] = useState<'recording' | 'focus' | 'tab' | 'both'>('recording');
   const listen = a.url ? listenSel : 'tab';
   const [recVol, setRecVol] = useState(1);
   const [tabVol, setTabVol] = useState(0.8);
@@ -44,7 +48,7 @@ export function AnalysisPage() {
   const master = useCallback(() => (listenRef.current === 'tab' ? tabAudio.current : audio.current), []);
 
   // render the tab as audio when it is needed and the tab changed (debounced while editing)
-  const needTab = listen !== 'recording' && a.tab.length > 0;
+  const needTab = (listen === 'tab' || listen === 'both') && a.tab.length > 0;
   useEffect(() => {
     if (!needTab) return;
     const id = setTimeout(renderTabAudio, 250);
@@ -91,7 +95,7 @@ export function AnalysisPage() {
   const toggle = async () => {
     if (playing) pauseAll(); else await playAll(time);
   };
-  const changeListen = (v: 'recording' | 'tab' | 'both') => { pauseAll(); setListen(v); };
+  const changeListen = (v: 'recording' | 'focus' | 'tab' | 'both') => { pauseAll(); setListen(v); };
   // "Play tab" in the tablature panel: switch to the tab alone and start as soon as its audio is ready
   const pendingTabPlay = useRef(false);
   const playTab = () => {
@@ -113,7 +117,7 @@ export function AnalysisPage() {
     el.playbackRate = rate;
     el.volume = tabVol;
     if (pendingTabPlay.current) { pendingTabPlay.current = false; void el.play().then(() => setPlaying(true)).catch(() => undefined); return; }
-    if (playing && listen !== 'recording') void el.play().catch(() => undefined);
+    if (playing && (listen === 'tab' || listen === 'both')) void el.play().catch(() => undefined);
   };
   const shownDuration = a.duration || a.tab.reduce((m, n) => Math.max(m, n.start + n.duration), 0);
 
@@ -136,6 +140,12 @@ export function AnalysisPage() {
           {a.name && <span className="text-zinc-300">{a.name}{a.duration ? ` · ${fmt(a.duration)}` : ''}</span>}
           {a.url && a.peaks && (
             <span className="ml-auto flex items-center gap-2">
+              <span className="flex items-center gap-1" title="Full-band stereo mix: follow one guitar by its place in the stereo image">
+                Guitar focus
+                <Select ariaLabel="Guitar focus" testId="guitar-focus" className="!w-28 !py-0.5 !text-xs" value={a.focus} onChange={(v) => analysisStore.set({ focus: v })}
+                  options={[{ value: 'auto', label: 'Auto' }, { value: 'manual', label: 'Set position' }, { value: 'off', label: 'Off (whole mix)' }]} />
+                {a.focus === 'manual' && <span className="flex w-36 items-center gap-1">{panLabel(a.focusPan)}<Slider ariaLabel="Guitar position" value={a.focusPan} min={-1} max={1} step={0.05} onChange={(v) => analysisStore.set({ focusPan: v })} /></span>}
+              </span>
               <Segmented size="sm" value={a.mode} onChange={(v) => analysisStore.set({ mode: v })}
                 options={[{ value: 'mono', label: 'Single notes' }, { value: 'auto', label: 'Auto (exp.)' }, { value: 'poly', label: 'Chords (exp.)' }]} />
               <Button testId="analysis-run" variant="primary" disabled={a.analyzing} onClick={() => void runAnalysis()}>
@@ -145,19 +155,27 @@ export function AnalysisPage() {
           )}
         </div>
         {a.error && <p className="mt-2 text-xs text-rose-300">{a.error}</p>}
+        {a.focusInfo && a.result && (
+          <p className="mt-2 text-xs text-zinc-400" data-testid="focus-info">
+            {!a.focusInfo.stereo ? 'Guitar focus: this is a mono recording, so the whole mix was transcribed (focus needs a stereo file).'
+              : a.focusInfo.pan === null ? 'Guitar focus off: the whole mix was transcribed.'
+              : Math.abs(a.focusInfo.pan) < 0.1 ? 'Guitar focus: no guitar panned away from the centre was found, so the centre was kept (vocals, bass and drums there can still add notes).'
+              : <>Guitar focus: transcribing the guitar at <b className="text-zinc-200">{panLabel(a.focusInfo.pan)}</b>; parts in the centre and on the other side are left out. Choose <b>Focused guitar</b> in Playback to hear what was transcribed.</>}
+          </p>
+        )}
         <p className="mt-2 text-[11px] text-zinc-500">Everything runs on this device. Notes come from the same detector as live mode; string and fret positions are estimates and can be corrected below. Uses the tuning, capo and detection profile from Settings.</p>
       </Panel>
 
       {(a.url || notes.length > 0) && (
         <Panel title="Playback" testId="analysis-player">
-          {a.url && <audio ref={audio} src={a.url} preload="auto" onEnded={() => { if (listen !== 'tab') setPlaying(false); }} />}
+          {a.url && <audio ref={audio} src={listen === 'focus' && a.focusInfo?.url ? a.focusInfo.url : a.url} preload="auto" onEnded={() => { if (listen !== 'tab') setPlaying(false); }} />}
           {a.tabAudio && <audio ref={tabAudio} src={a.tabAudio.url} preload="auto" data-testid="tab-audio" onLoadedMetadata={onTabLoaded} onEnded={() => { if (listen === 'tab') setPlaying(false); }} />}
           <div className="mb-2 flex flex-wrap items-center gap-3 text-xs text-zinc-400">
-            <Button testId="analysis-play" variant={playing ? 'default' : 'primary'} className="!py-1" disabled={listen !== 'recording' && !a.tabAudio} onClick={() => void toggle()}>{playing ? <><Pause size={13} /> Pause</> : <><Play size={13} /> Play</>}</Button>
+            <Button testId="analysis-play" variant={playing ? 'default' : 'primary'} className="!py-1" disabled={(listen === 'tab' || listen === 'both') && !a.tabAudio} onClick={() => void toggle()}>{playing ? <><Pause size={13} /> Pause</> : <><Play size={13} /> Play</>}</Button>
             <span className="font-mono text-zinc-300" data-testid="analysis-time">{fmt(time)} / {fmt(shownDuration)}</span>
             {notes.length > 0 && (
               <Segmented size="sm" testId="analysis-listen" value={listen} onChange={changeListen}
-                options={a.url ? [{ value: 'recording', label: 'Recording' }, { value: 'tab', label: 'Tab' }, { value: 'both', label: 'Both' }] : [{ value: 'tab', label: 'Tab' }]} />
+                options={a.url ? [{ value: 'recording', label: 'Recording' }, ...(a.focusInfo?.url ? [{ value: 'focus' as const, label: 'Focused guitar' }] : []), { value: 'tab', label: 'Tab' }, { value: 'both', label: 'Both' }] : [{ value: 'tab', label: 'Tab' }]} />
             )}
             {listen === 'both' && <>
               <label className="flex w-36 items-center gap-2">Rec.<Slider ariaLabel="Recording volume" value={recVol} min={0} max={1} step={0.05} onChange={setRecVol} /></label>

@@ -156,6 +156,25 @@ Request: in Recording Analysis, play the generated tab, play it together with th
 - ✅ Used by Recording Analysis (Tab / Both / Play tab) and by the live tab's *Play back*, which now renders audio through an audio element (no longer the simulation engine, so playback never feeds the detector) and glows notes from the audio clock.
 - Tests: pitch of rendered bends/vibrato/contours measured by autocorrelation; a rendered bend analysed back keeps its bend and plays back bent; chain joining; 321 unit, 51/51 browser.
 
+### Main-guitar focus in full-band recordings (user request, 2026-12-22)
+
+Request: when a recording has other instruments, transcribe only the one prominent guitar (lead or rhythm).
+
+- ✅ **Pan focus** (`analysis/GuitarFocus.ts`, azimuth masking after Avendano 2003 / Barry et al. 2004). In most stereo mixes vocal, bass, kick and snare are in the centre and guitars are panned. The pan position of every time-frequency bin is measured; the guitar's position is the panned group where most pitched notes start (onset energy on tonal peaks, 150 Hz–4 kHz, drums excluded), chosen when it has at least a fifth of the centre's onset energy. Bins at that position are kept (±0.1, faded to ±0.2) and resynthesised; notes, positions and the tab review use that signal.
+- ✅ Recording Analysis → **Guitar focus**: Auto (default) / Set position (slider) / Off. After analysis it says where the guitar was found; Playback → **Focused guitar** lets you hear exactly what was transcribed. A mono file or a centred guitar is reported as such (the whole mix / the centre is used).
+- **Measured** (`src/benchmarks/mixBenchmark.ts`: 3 guitar phrases with rests over bass, electric-piano chords, a voice-like melody and drums; clean and distorted guitar, 3 seeds each, 288 guitar notes per row; note F1):
+
+  | Guitar in the mix | Whole mix | Guitar focus (Auto) |
+  |---|---|---|
+  | Panned 60% left | 0.27 | 0.74 |
+  | Panned 80% right | 0.25 | 0.67 |
+  | Centre | 0.31 | 0.31 (no change) |
+  | Guitar alone | 0.84 | 0.84 (no loss) |
+
+- ❌ Tried and not shipped: harmonic/percussive separation before detection (helped the mix slightly, cost 9 points of recall on a lone guitar) and a note filter keeping only notes with a pick attack (dropped most legato and many picked guitar notes). 
+- ⚠️ Limits: no help when the guitar shares the centre with the vocal, or for mono files; real separation needs a source-separation model (V3 branch work). Synthetic mixes only so far; real mixes have reverb and stereo effects that spread the guitar's position.
+- 🐞 Fixed: Recording Analysis marked many plain notes as bends (the tracker's bend flag fired while it handed over to the next note), and with technique playback they were played bent. Bends now come only from the measured pitch contour held for ≥ 80 ms; contours drop the hand-over jump at their end. Test: no bends on bend-free phrases.
+
 ## Phase 4 — Polyphonic chord intelligence ✅ (detector gain not achieved; documented)
 
 All numbers are in BENCHMARKS.md.
