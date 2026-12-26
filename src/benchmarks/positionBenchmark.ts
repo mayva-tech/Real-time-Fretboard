@@ -1,5 +1,5 @@
-import { PositionEstimator, type EstimatorContext } from '../guitar/PositionEstimator';
-import { DEFAULT_HAND_SPAN, PositionTracker } from '../guitar/PositionTracker';
+import { PositionEstimator } from '../guitar/PositionEstimator';
+import { DEFAULT_HAND_SPAN, PositionTracker, pentatonicBoxes, pentatonicRoot, type TrackerContext } from '../guitar/PositionTracker';
 import type { Phrase } from './positionCorpus';
 
 /**
@@ -29,13 +29,16 @@ export interface ScoreOptions {
   correctFirst?: boolean;
   region?: boolean;
   /** per-note extra evidence (simulated camera); beam engine only */
+  /** pentatonic box shapes for the phrase's key (as the offline analyzer detects it) */
+  boxes?: boolean;
   evidence?: (i: number) => { positionEvidence: (p: { string: number; fret: number }) => number; handHint?: number } | null;
 }
 
 export function scorePhrase(p: Phrase, engine: Engine, opts: ScoreOptions = {}): PositionScore {
   const fretted = p.notes.filter((n) => n.fret > 0).map((n) => n.fret);
   const range: [number, number] | null = opts.region && fretted.length ? [Math.min(...fretted), Math.max(...fretted)] : null;
-  const ctx: EstimatorContext = { tuning: p.tuning, fretCount: 22, capo: 0, range, style: 'balanced' };
+  const root = opts.boxes ? pentatonicRoot(p.notes.map((n, i) => ({ midi: n.midi, start: n.time, end: p.notes[i + 1]?.time ?? n.time + 0.3 }))) : null;
+  const ctx: TrackerContext = { tuning: p.tuning, fretCount: 22, capo: 0, range, style: 'balanced', boxes: root === null ? null : pentatonicBoxes(root, p.tuning, 22) };
   let online = 0, rewrites = 0, jumps = 0;
   const shown: { string: number; fret: number }[] = [];
   const final: { string: number; fret: number }[] = [];

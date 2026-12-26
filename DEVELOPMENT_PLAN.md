@@ -175,6 +175,22 @@ Request: when a recording has other instruments, transcribe only the one promine
 - ⚠️ Limits: no help when the guitar shares the centre with the vocal, or for mono files; real separation needs a source-separation model (V3 branch work). Synthetic mixes only so far; real mixes have reverb and stereo effects that spread the guitar's position.
 - 🐞 Fixed: Recording Analysis marked many plain notes as bends (the tracker's bend flag fired while it handed over to the next note), and with technique playback they were played bent. Bends now come only from the measured pitch contour held for ≥ 80 ms; contours drop the hand-over jump at their end. Test: no bends on bend-free phrases.
 
+### Pentatonic box positions (user request, 2026-12-26)
+
+Request: when the tab is generated, prioritise notes in the pentatonic box, near each other, within a 4-fret range, not stretching the fingers.
+
+- ✅ **Box rule** (`boxCost` in `guitar/PositionTracker.ts`): within a phrase (2 s back, no rest over 0.8 s), fretted notes must fit in a `maxStretch`-fret window (4 by default, Settings → hand span), 1.5 per fret over. The phrase restarts at a slide of ≥ 4 frets on one string (how a hand changes box); open strings are exempt. This adds to the existing 0.6 s stretch rule, which allowed the hand to wander between boxes over a longer run.
+- ✅ **Pentatonic boxes**: Recording Analysis detects the key from the notes (duration-weighted Krumhansl–Schmuckler; major → relative minor) and, when that pentatonic covers ≥ 80% of the music, prefers positions where the phrase stays in one of its five box shapes (`pentatonicBoxes`, octave copies included). A seven-note scale played evenly (~70%) gets no boxes, so open-position scales are not forced into box shapes. Fretboard Live uses the boxes of the key chosen in Settings when the chosen scale is minor/major pentatonic or blues. The tab editor says which boxes were used.
+- **Measured** (position corpora, beam 16; "box breaks" = fretted notes whose phrase spreads over more than 4 frets):
+
+  | Corpus | String accuracy before → after | Box breaks before → after |
+  |---|---|---|
+  | Hand-written (267 notes) | 81.6% → 81.6% | 17 → 6 |
+  | Generated pentatonic/scale walks (1440 notes) | 49.4% → 54.4% | 98 → 18 |
+  | Audio pipeline, 6 synthetic patterns × clean/distorted (91 matched notes) | 49.5% → 49.5% | 7 → 3 |
+
+- ⚠️ Accuracy is against the fingering the phrase was written with; those phrases sometimes shift where a box would not, so staying in the box can disagree with the original player. Without a clear pentatonic key only the 4-fret box rule applies, and on the generated corpus that matches the original fingering less often (beam 8: 49.4% → 45.8%) while cutting box breaks 103 → 21.
+
 ## Phase 4 — Polyphonic chord intelligence ✅ (detector gain not achieved; documented)
 
 All numbers are in BENCHMARKS.md.

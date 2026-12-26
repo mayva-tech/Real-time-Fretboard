@@ -288,6 +288,23 @@ The band is synthetic: a plucked bass on every beat, a held A-minor chord (sines
 
 Side (L−R) removes everything in the centre and is near-ideal only because these synthetic centre parts are perfectly centred; it fails completely on a centred guitar, so it is not offered as the automatic choice.
 
+### Pentatonic box positions (2026-12-26)
+
+Box breaks: fretted notes whose phrase (2 s, no rest > 0.8 s) spreads over more than 4 frets (`boxBreaks` in `guitar/Playability.ts`). String accuracy against the written fingering.
+
+| Corpus | Engine | String accuracy (tab) | Box breaks |
+|---|---|---|---|
+| hand-written, 267 notes | beam 16, stretch rule only (before) | 81.6% | 17 |
+| | beam 16, + box rule | 79.8% | 10 |
+| | beam 16, + box rule + pentatonic boxes (Recording Analysis) | 81.6% | 6 |
+| generated, 1440 notes | beam 16, stretch rule only (before) | 49.4% | 98 |
+| | beam 16, + box rule | 46.9% | 19 |
+| | beam 16, + box rule + pentatonic boxes | 54.4% | 18 |
+| audio pipeline, 6 patterns × 2 conditions, 91 matched notes | before | 49.5% | 7 |
+| | after | 49.5% | 3 |
+
+Box penalty sweep (beam 8, with boxes; hand-written / generated accuracy, breaks): 0 → 83.9% / 55.4%, 27 / 61; 0.6 → 82.0% / 54.4%, 22 / 31; 1.5 (chosen) → 82.0% / 53.8%, 20 / 18; 3 → 20 / 9 breaks. 1.5 keeps accuracy at or above the old default while removing most box breaks.
+
 ## Phase 4 — chord intelligence benchmark (§18–20)
 
 `npm run bench` → `bench-results/chord-intel-<label>.md` (`chord-intel.bench.test.ts`, voicings in `chordCorpus.ts`).

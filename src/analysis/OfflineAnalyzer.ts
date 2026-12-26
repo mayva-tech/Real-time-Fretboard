@@ -6,7 +6,7 @@ import { trackerFor, type ProfileId, type TrackerParams } from '../audio/Detecti
 import { PositionService } from '../guitar/PositionService';
 import { ContourRecorder, PITCH_STEP, sustainedBend } from '../guitar/PitchContour';
 import { comfortFrets } from '../guitar/FretboardMapper';
-import { DEFAULT_HAND_SPAN, type HandSpan } from '../guitar/PositionTracker';
+import { DEFAULT_HAND_SPAN, pentatonicBoxes, pentatonicRoot, type HandSpan } from '../guitar/PositionTracker';
 import { PositionPreferences } from '../guitar/PositionPreferences';
 import type { PlayingStyle } from '../guitar/PositionEstimator';
 import { solveFingering } from '../guitar/ChordFingering';
@@ -40,6 +40,8 @@ export interface AnalyzeOptions {
   handSpan?: HandSpan | null;
   /** highest comfortable fret per string (see comfortFrets); undefined = default 17/19, null = off */
   maxFrets?: number[] | null;
+  /** prefer the pentatonic boxes of the detected key when placing single notes (default true) */
+  pentatonicBoxes?: boolean;
   /** progress 0..1 */
   onProgress?: (p: number) => void;
   /** awaited every ~0.5 s of audio so a long file does not freeze the page */
@@ -85,6 +87,8 @@ export interface AnalysisResult {
   /** wall-clock processing time (ms) and speed relative to real time */
   procMs: number;
   speed: number;
+  /** minor-pentatonic root whose box shapes guided the positions, null when no key was clear */
+  boxKeyPc?: number | null;
 }
 
 const HOP = 512;
@@ -209,7 +213,9 @@ export async function analyzeRecording(signal: Float32Array, o: AnalyzeOptions):
   const positions = new PositionService(new PositionPreferences());
   positions.configure('beam', o.hypotheses ?? 16, o.handSpan === undefined ? DEFAULT_HAND_SPAN : o.handSpan);
   const maxFrets = o.maxFrets === undefined ? comfortFrets(o.tuning.length, o.fretCount, 17, 19) : o.maxFrets;
-  const ctx = { tuning: o.tuning, fretCount: o.fretCount, capo: o.capo, range: null, style: o.style ?? 'balanced', maxFrets } as const;
+  const boxKeyPc = o.pentatonicBoxes === false ? null : pentatonicRoot(raw);
+  const boxes = boxKeyPc === null ? null : pentatonicBoxes(boxKeyPc, o.tuning, o.fretCount, o.capo);
+  const ctx = { tuning: o.tuning, fretCount: o.fretCount, capo: o.capo, range: null, style: o.style ?? 'balanced', maxFrets, boxes } as const;
   const placed = new Map<number, { string: number; fret: number; score: number }>();
   const notes: AnalyzedNote[] = [];
   const chords: AnalyzedChord[] = [];
@@ -251,8 +257,9 @@ export async function analyzeRecording(signal: Float32Array, o: AnalyzeOptions):
   }
   o.onProgress?.(1);
   const procMs = performance.now() - t0;
-  return { notes: notes.filter((n) => n.string >= 0), chords, duration, procMs, speed: duration / Math.max(1e-3, procMs / 1000) };
+  return { notes: notes.filter((n) => n.string >= 0), chords, duration, procMs, speed: duration / Math.max(1e-3, procMs / 1000), boxKeyPc };
 }
+
 
 type ChainNote = { midi: number; start: number; end: number; articulation: string; bendCents: number; vibrato: boolean; pitchCents?: number[] };
 

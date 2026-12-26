@@ -1,4 +1,6 @@
 import { tabPositions, inRange, type Position } from './FretboardMapper';
+import { getScale, notesPerStringPattern } from '../theory/ScaleEngine';
+import { estimateKey } from '../theory/KeyDetector';
 import type { EstimatorContext, Estimate, RankedPosition } from './PositionEstimator';
 
 /**
@@ -28,6 +30,8 @@ export interface TrackerContext extends EstimatorContext {
   positionEvidence?: (p: Position) => number;
   /** observed fretting-hand centre (fret), e.g. from the camera; replaces the tracker's own guess for shift costs */
   handHint?: number;
+  /** scale box shapes (e.g. the five pentatonic boxes of the detected key, see `pentatonicBoxes`); a phrase that stays in one is preferred */
+  boxes?: Set<string>[] | null;
 }
 
 export interface TrackerParams {
@@ -52,9 +56,18 @@ export interface HandSpan {
   shiftSec: number;
   /** cost per fret beyond the stretch */
   penalty: number;
+  /**
+   * Box: within a phrase (notes no more than `boxSec` back, no rest longer than
+   * `restSec`), fretted notes should stay inside a `maxStretch`-fret window, so the hand
+   * stays in one position like a scale box and moves only when the music needs it.
+   * Softer than the stretch rule (`boxPenalty` per fret over): a long run may still shift.
+   */
+  boxSec?: number;
+  restSec?: number;
+  boxPenalty?: number;
 }
 
-export const DEFAULT_HAND_SPAN: HandSpan = { maxStretch: 4, shiftSec: 0.6, penalty: 20 };
+export const DEFAULT_HAND_SPAN: HandSpan = { maxStretch: 4, shiftSec: 0.6, penalty: 20, boxSec: 2, restSec: 0.8, boxPenalty: 1.5 };
 
 /** Window choices offered in Settings (seconds within which no shift is assumed). */
 export const HAND_SPAN_WINDOWS = { fast: 0.35, normal: 0.6, strict: 1 } as const;
@@ -246,7 +259,8 @@ export class PositionTracker {
     for (const h of beam) {
       for (const p of cands) {
         const w = this.params.weights ?? (ctx.range ? REGION_WEIGHTS : DEFAULT_WEIGHTS);
-        const c = transitionCost(h, p, o, w) + emissionCost(p, h, o) + (this.params.handSpan ? handSpanCost(h, p, o, this.obs, this.params.handSpan) : 0);
+        const span = this.params.handSpan;
+        const c = transitionCost(h, p, o, w) + emissionCost(p, h, o) + (span ? handSpanCost(h, p, o, this.obs, span) + boxCost(h, p, o, this.obs, span) : 0);
         out.push({ pos: p, hand: nextHand(h, p, o.time, ctx.capo, w), lastTime: o.time, cost: h.cost + c, path: [...h.path, p] });
       }
     }
@@ -355,6 +369,93 @@ export function handSpanCost(h: { path: Position[] }, p: Position, o: { time: nu
     if (excess > 0) c += excess * span.penalty;
   }
   return c;
+}
+
+/**
+ * Recent fretted positions of this path in the same phrase (newest first), for the box
+ * rules. A slide (legato on the same string, ≥ 2 frets) is how a hand changes box, so
+ * the phrase restarts there.
+ */
+function phraseFretted(h: { path: Position[] }, p: Position, o: { time: number; legato: boolean; ctx: TrackerContext }, obs: { time: number; legato: boolean }[], span: HandSpan, max = 8): Position[] {
+  const out: Position[] = [];
+  const sec = span.boxSec ?? 0, rest = span.restSec ?? 0.8;
+  let later = o.time, next = p, nextLegato = o.legato;
+  for (let k = h.path.length - 1; k >= 0 && out.length < max; k--) {
+    const t = obs[k]?.time;
+    const q = h.path[k];
+    if (t === undefined || o.time - t > sec || later - t > rest) break;
+    if (nextLegato && q.string === next.string && Math.abs(q.fret - next.fret) >= 4) break;
+    later = t; next = q; nextLegato = obs[k].legato;
+    if (q.fret > o.ctx.capo) out.push(q);
+  }
+  return out;
+}
+
+/**
+ * Box cost: fretted notes of one phrase should fit in a `maxStretch`-fret window, and,
+ * with scale boxes given, in one box shape (so a pentatonic lick is written in a box).
+ */
+export function boxCost(h: { path: Position[] }, p: Position, o: { time: number; legato: boolean; ctx: TrackerContext }, obs: { time: number; legato: boolean }[], span: HandSpan): number {
+  if (!span.boxSec) return 0;
+  const recent = phraseFretted(h, p, o, obs, span);
+  if (!recent.length) return 0;
+  let c = 0;
+  if (p.fret > o.ctx.capo) {
+    let lo = p.fret, hi = p.fret;
+    for (const q of recent) { lo = Math.min(lo, q.fret); hi = Math.max(hi, q.fret); }
+    c += Math.max(0, hi - lo - span.maxStretch) * (span.boxPenalty ?? 1.5);
+  }
+  const boxes = o.ctx.boxes;
+  if (boxes?.length) {
+    const kp = key(p.string, p.fret);
+    const mine = boxes.filter((b) => b.has(kp));
+    if (mine.length) {
+      // the box this phrase is in: the one holding p and most of the recent scale notes
+      const last = recent.slice(0, 4);
+      let best = 0;
+      for (const b of mine) best = Math.max(best, last.filter((q) => b.has(key(q.string, q.fret))).length);
+      const inScale = last.filter((q) => boxes.some((b) => b.has(key(q.string, q.fret)))).length;
+      if (inScale) c += best === inScale ? -0.5 : 0.25 * (inScale - best);
+    }
+  }
+  return c;
+}
+
+/**
+ * The five pentatonic boxes (and their octave copies) for a key, as position sets.
+ * Major keys use the relative minor's boxes (same notes, same shapes).
+ */
+export function pentatonicBoxes(minorRootPc: number, tuning: number[], fretCount: number, capo = 0): Set<string>[] {
+  const scale = getScale('minor-pentatonic');
+  const eff = tuning.map((m) => m + capo);
+  const max = fretCount - capo;
+  const out: Set<string>[] = [];
+  for (let i = 0; i < 5; i++) {
+    const box = notesPerStringPattern(minorRootPc, scale, eff, i, 2, max);
+    if (!box.length) continue;
+    for (const shift of [-12, 0, 12]) {
+      const q = box.map((x) => ({ string: x.string, fret: x.fret + shift }));
+      if (q.every((x) => x.fret >= 0 && x.fret <= max)) out.push(new Set(q.map((x) => key(x.string, x.fret + capo))));
+    }
+  }
+  return out;
+}
+
+/**
+ * Minor-pentatonic root for the box shapes: the key of the notes (duration-weighted
+ * Krumhansl–Schmuckler), major keys mapped to their relative minor. Null when no key is
+ * clear or the key's pentatonic covers under 80% of the music (a seven-note
+ * scale played evenly is ~70%: its notes do not fit pentatonic boxes).
+ */
+export function pentatonicRoot(notes: { midi: number; start: number; end: number }[]): number | null {
+  const hist = new Array(12).fill(0);
+  for (const n of notes) hist[((n.midi % 12) + 12) % 12] += Math.min(1, Math.max(0.05, n.end - n.start));
+  const k = estimateKey(hist)[0];
+  if (!k) return null;
+  const root = k.mode === 'minor' ? k.rootPc : (k.rootPc + 9) % 12;
+  const total = hist.reduce((a, b) => a + b, 0);
+  const inPent = [0, 3, 5, 7, 10].reduce((a, iv) => a + hist[(root + iv) % 12], 0);
+  return inPent / total >= 0.8 ? root : null;
 }
 
 function emissionCost(p: Position, h: Hyp, o: Obs): number {

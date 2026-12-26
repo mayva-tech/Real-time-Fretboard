@@ -75,13 +75,13 @@ describe('tracker with the hand span', () => {
     expect(on.pairs).toBeLessThan(off.pairs * 0.7);
     expect(on.clean).toBeLessThan(on.pairs * 0.25);
   });
-  it('default (span on) still beats the greedy V1 tab on both corpora, and the hand-written tab improves', () => {
+  it('default (span and pentatonic boxes on, as Recording Analysis runs) still beats the greedy V1 tab on both corpora, and the hand-written tab improves', () => {
     for (const set of [HAND_WRITTEN, generatedPhrases(60)]) {
       const g = sumPosition(set.map((p) => scorePhrase(p, 'greedy')));
-      const b = sumPosition(set.map((p) => scorePhrase(p, { width: 8 })));
+      const b = sumPosition(set.map((p) => scorePhrase(p, { width: 8 }, { boxes: true })));
       expect(b.refined / b.notes).toBeGreaterThan(g.refined / g.notes + 0.03);
     }
-    const on = sumPosition(HAND_WRITTEN.map((p) => scorePhrase(p, { width: 8 })));
+    const on = sumPosition(HAND_WRITTEN.map((p) => scorePhrase(p, { width: 8 }, { boxes: true })));
     const off = sumPosition(HAND_WRITTEN.map((p) => scorePhrase(p, { width: 8, handSpan: null })));
     expect(on.refined).toBeGreaterThanOrEqual(off.refined);
     expect(on.stretches).toBeLessThan(off.stretches);

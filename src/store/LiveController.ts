@@ -12,7 +12,7 @@ import { PositionService } from '../guitar/PositionService';
 import { PositionPreferences } from '../guitar/PositionPreferences';
 import { TimbreModel } from '../guitar/TimbreModel';
 import { solveFingering } from '../guitar/ChordFingering';
-import type { EstimatorContext } from '../guitar/PositionEstimator';
+import { pentatonicBoxes, type TrackerContext } from '../guitar/PositionTracker';
 import { ContourRecorder, contourTechnique, sustainedBend } from '../guitar/PitchContour';
 import { TechniqueDetector } from '../guitar/TechniqueDetector';
 import { patternPositions } from '../guitar/FretboardModel';
@@ -728,13 +728,25 @@ class Controller {
 
   // ------------------------------------------------------------------ note bookkeeping
 
-  private positionContext(s: Settings): EstimatorContext {
+  private boxMemo: { k: string; boxes: Set<string>[] | null } = { k: '', boxes: null };
+
+  /** Pentatonic boxes of the chosen key when the chosen scale is pentatonic or blues (box-shaped licks). */
+  private liveBoxes(s: Settings): Set<string>[] | null {
+    const k = `${s.keyPc}:${s.scaleId}:${s.tuning.join(',')}:${s.fretCount}:${s.capo}`;
+    if (this.boxMemo.k !== k) {
+      const minor = s.scaleId === 'minor-pentatonic' || s.scaleId === 'blues' ? s.keyPc : s.scaleId === 'major-pentatonic' ? (s.keyPc + 9) % 12 : null;
+      this.boxMemo = { k, boxes: minor === null ? null : pentatonicBoxes(minor, s.tuning, s.fretCount, s.capo) };
+    }
+    return this.boxMemo.boxes;
+  }
+
+  private positionContext(s: Settings): TrackerContext {
     return {
       tuning: s.tuning, fretCount: s.fretCount, capo: s.capo,
       // a locked region, the chosen playing range, or else the visible part of the neck when the view is narrowed
       range: s.regionLock ?? (s.positionMode === 'range' ? s.playRange : s.viewRange[0] > 0 || s.viewRange[1] < s.fretCount ? s.viewRange : null),
       style: s.playingStyle, pattern: s.showScale ? patternPositions(s) ?? undefined : undefined,
-      maxFrets: settingsMaxFrets(s),
+      maxFrets: settingsMaxFrets(s), boxes: this.liveBoxes(s),
     };
   }
 

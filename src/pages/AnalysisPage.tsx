@@ -340,6 +340,7 @@ function TabEditor({ time, playing, tabPlaying, onPlayTab, selected, onSelect }:
   const canUndo = useAnalysis((x) => x.canUndo);
   const canRedo = useAnalysis((x) => x.canRedo);
   const name = useAnalysis((x) => x.name);
+  const boxKey = useAnalysis((x) => x.result?.boxKeyPc ?? null);
   const s = useSettings((x) => x);
   const listening = useLive((l) => l.listening);
   const ascii = useMemo(() => toAsciiTab(tab, s.tuning, { tempo }), [tab, s.tuning, tempo]);
@@ -393,6 +394,7 @@ function TabEditor({ time, playing, tabPlaying, onPlayTab, selected, onSelect }:
               <span className="text-zinc-500">Out-of-reach notes (amber in the table) have no fingering near their neighbours, so they are often wrong notes from other instruments or octave errors.</span>
               {play.outOfReach.size > 0 && <Button testId="tab-remove-out-of-reach" className="!py-0.5" variant="ghost" onClick={() => editTab({ kind: 'replace', events: tab.filter((t) => !play.outOfReach.has(t.id)) })}><Trash2 size={12} /> Remove out-of-reach notes</Button>}
             </>}
+          {boxKey !== null && estimated && <span className="basis-full text-zinc-500" data-testid="tab-box-key">Positions follow the {KEY_NAMES[boxKey]} minor / {KEY_NAMES[(boxKey + 3) % 12]} major pentatonic boxes (key detected from the notes), staying inside a {span?.maxStretch ?? 4}-fret box until the music needs a shift.</span>}
         </div>
       )}
       {sel && (

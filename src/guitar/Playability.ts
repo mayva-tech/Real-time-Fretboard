@@ -67,3 +67,24 @@ export function tabPlayability(tab: { id: number; start: number; string: number;
   const idx = outOfReach(notes, span, capo);
   return { outOfReach: new Set([...idx].map((i) => sorted[i].id)), stretches: stretchPairs(notes, span, capo).length };
 }
+
+/**
+ * Notes that leave the hand's box: fretted notes of one phrase (no more than
+ * `span.boxSec` back, no rest over `span.restSec`) spread over more than
+ * `span.maxStretch` frets. Each counted note is one where the hand had to move.
+ */
+export function boxBreaks(notes: TabNote[], span: HandSpan, capo = 0): number {
+  const sec = span.boxSec ?? 2, rest = span.restSec ?? 0.8;
+  let n = 0;
+  for (let i = 1; i < notes.length; i++) {
+    if (!fretted(notes[i], capo)) continue;
+    let lo = notes[i].fret, hi = lo, later = notes[i].time;
+    for (let k = i - 1; k >= 0 && notes[i].time - notes[k].time <= sec && later - notes[k].time <= rest; k--) {
+      later = notes[k].time;
+      if (!fretted(notes[k], capo)) continue;
+      lo = Math.min(lo, notes[k].fret); hi = Math.max(hi, notes[k].fret);
+    }
+    if (hi - lo > span.maxStretch) n++;
+  }
+  return n;
+}
