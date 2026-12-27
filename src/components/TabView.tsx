@@ -8,7 +8,7 @@ import { analysisStore, openLiveTab } from '../analysis/analysisStore';
 import { positionsForMidi } from '../guitar/FretboardMapper';
 import { controller } from '../store/LiveController';
 import { Badge, Button, Panel } from './ui';
-import { AsciiTab } from './AsciiTab';
+import { TabFretboard } from './TabFretboard';
 import { DistortionToggle } from './DistortionToggle';
 import { download } from '../utils/download';
 
@@ -83,7 +83,7 @@ export function TabView() {
           <Button className="!py-1" variant="ghost" disabled={!tab.length} onClick={() => liveStore.set({ tab: [], tabStart: null })}><Trash2 size={12} /></Button>
         </span>
       </div>
-      <AsciiTab tab={tab} tuning={s.tuning} tempo={tempo} playing={glowing} testId="tab-ascii" className="max-h-52" />
+      <TabFretboard tab={tab} tempo={tempo} playing={glowing} tabTestId="tab-ascii" neckTestId="tab-fretboard" tabClassName="max-h-52" />
       {tab.length > 0 && (
         <div className="mt-2">
           <div className="mb-1 text-[10px] uppercase tracking-wider text-zinc-500">Note sequence — click to correct a position</div>

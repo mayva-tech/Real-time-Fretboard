@@ -19,3 +19,4 @@ alwaysApply: false
 - Add `data-testid` to interactive elements that tests use. Existing ids (start-listening, start-sim, stop-sim, cell-S-F, live-marker, position-mode, orientation, sim-<Note>, nav-<page>, practice-start/stop, perform-*, perform-fretboard…) are used by e2e, so don't rename them.
 - Responsive: no horizontal page overflow at 390 px. Grid children need `min-w-0` (`.panel` already has it).
 - Accessibility: aria-labels on icon buttons, sliders and selects. Respect `prefers-reduced-motion`.
+- Wherever a tab is shown, use `TabFretboard` (tab with a horizontal neck directly under it). The same `playing` ids drive the glowing numbers and the neck, so they cannot drift apart. Marker animations must start visible: a note must never blink off the neck when it is re-lit.

@@ -180,13 +180,32 @@ try {
   check('Measured detection latency (test tone → UI) below 100 ms', lat.every((x) => x !== null && x < 100), lat.map((x) => `${x?.toFixed(0)} ms`).join(', '));
   await page.click('[data-testid=stop-sim]');
 
+  // watch every frame: the neck directly under a tab shows the same frets as the glowing numbers, clearly visible
+  const neckFollowsTab = (tab, neck, ms) => page.evaluate(([tab, neck, ms]) => new Promise((done) => {
+    const T = document.querySelector(`[data-testid=${tab}]`), N = document.querySelector(`[data-testid=${neck}]`);
+    const under = T.getBoundingClientRect().bottom <= N.getBoundingClientRect().top && N.getBoundingClientRect().top - T.getBoundingClientRect().bottom < 40;
+    const seen = new Set(), t0 = performance.now();
+    let frames = 0, differ = 0, faintest = 1;
+    const look = () => {
+      const glow = [...T.querySelectorAll('[data-playing]')].map((e) => { seen.add(e.dataset.tabNote); return parseInt(e.textContent, 10); }).sort().join();
+      const lit = [...N.querySelectorAll('[data-testid=live-marker]')];
+      if (glow !== lit.map((e) => +e.dataset.fret).sort().join()) differ++;
+      for (const e of lit) faintest = Math.min(faintest, +getComputedStyle(e).opacity);
+      frames++;
+      if (performance.now() - t0 < ms) requestAnimationFrame(look); else done({ under, frames, differ, notes: seen.size, faintest: +faintest.toFixed(2) });
+    };
+    requestAnimationFrame(look);
+  }), [tab, neck, ms]);
+  const followed = (r) => r.under && r.frames > 3 && r.differ === 0 && r.notes >= 1 && r.faintest >= 0.5;
+
   // Live tab playback: the number being played glows (2026-12-17)
   const savedTab = await page.evaluate(() => { const l = window.fretboardLive.liveStore.get(); const t = l.tab; window.fretboardLive.liveStore.set({ tab: [
     { id: 9001, midi: 45, string: 0, fret: 5, start: 0, duration: 0.4, confirmed: false },
     { id: 9002, midi: 52, string: 1, fret: 7, start: 0.6, duration: 0.4, confirmed: false },
     { id: 9003, midi: 57, string: 2, fret: 7, start: 1.2, duration: 0.4, confirmed: false }] }); return t; });
   await page.click('[data-testid=tab-playback]');
-  await page.waitForTimeout(800);
+  const liveSync = await neckFollowsTab('tab-ascii', 'tab-fretboard', 750);
+  check('Live tab: the neck under the tab lights the note that glows, without blinking', followed(liveSync), JSON.stringify(liveSync));
   const liveGlow = await page.$$eval('[data-testid=tab-ascii] [data-playing]', (els) => els.map((e) => `${e.dataset.tabNote}:${e.textContent}`));
   await page.waitForTimeout(1500);
   const liveGlowAfter = await page.$$eval('[data-testid=tab-ascii] [data-playing]', (els) => els.filter((e) => e.dataset.tabNote.startsWith('900')).length); // detected notes (live) may glow
@@ -362,7 +381,8 @@ try {
     `tab alone ${tabT.toFixed(2)} s · both ${both.map((x) => x.t.toFixed(2)).join(' / ')} s`);
   await page.click('[data-testid=tab-table] tbody tr:nth-child(2)'); // A2: jump there
   await page.click('[data-testid=tab-play]');
-  await page.waitForTimeout(400);
+  const tabSync = await neckFollowsTab('analysis-tab', 'analysis-fretboard', 400);
+  check('Analysis: the neck under the tab lights the note that glows, without blinking', followed(tabSync), JSON.stringify(tabSync));
   const glow = await page.$$eval('[data-testid=analysis-tab] [data-playing]', (els) => els.map((e) => e.textContent));
   const tabBtn = await page.textContent('[data-testid=tab-play]');
   await page.click('[data-testid=tab-play]');
@@ -386,6 +406,8 @@ try {
   const arp1 = await page.textContent('[data-testid=arpeggio-tab]');
   await page.click('[data-testid=arpeggio-play]');
   await page.waitForFunction(() => document.querySelector('[data-testid=arpeggio-audio]')?.currentTime > 0.3, null, { timeout: 8000 });
+  const arpSync = await neckFollowsTab('arpeggio-tab', 'arpeggio-fretboard', 1500);
+  check('Practice arpeggios: the neck lights every note that glows, without blinking', followed(arpSync) && arpSync.notes >= 3, JSON.stringify(arpSync));
   const arpGlow = await page.$$eval('[data-testid=arpeggio-tab] [data-playing]', (els) => els.length);
   const arpNeck = await page.$$eval('[data-testid=arpeggio-fretboard] [data-testid=live-marker]', (els) => els.length);
   await page.click('[data-testid=arpeggio-play]');

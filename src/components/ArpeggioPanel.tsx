@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Pause, Play, Printer, Repeat, Shuffle } from 'lucide-react';
-import { useLive, useSettings, settingsMaxFrets, type ActiveNote } from '../store/AppStore';
+import { useLive, useSettings, settingsMaxFrets } from '../store/AppStore';
 import { chordsFromTab, generateArpeggios, tabKey, type ArpeggioStyle } from '../practice/ArpeggioGenerator';
 import { playingAt, toAsciiTab, toMidiFile, toMusicXml, toPrintableHtml, type TabEvent } from '../guitar/TablatureGenerator';
 import { renderTab } from '../analysis/TabSynth';
 import { encodeWav16 } from '../benchmarks/dataset';
 import { download, printHtml } from '../utils/download';
-import { AsciiTab } from './AsciiTab';
 import { DistortionToggle } from './DistortionToggle';
-import { FretboardView } from './FretboardView';
+import { TabFretboard } from './TabFretboard';
 import { Badge, Button, Panel, Segmented, Select, Slider, Toggle } from './ui';
 
 const SR = 48000;
@@ -76,11 +75,6 @@ export function ArpeggioPanel({ tab, tabTempo, name, suspended, onPlay }: {
   }, [playing]);
 
   const glowing = useMemo(() => (playing ? playingAt(events, time) : EMPTY), [playing, events, time]);
-  const glowKey = [...glowing].join(',');
-  const active = useMemo<ActiveNote[]>(() => events.filter((n) => glowKey.split(',').includes(String(n.id))).map((n) => ({
-    id: n.id, midi: n.midi, freq: 0, cents: 0, confidence: 1, start: 0, source: 'live' as const, velocity: n.velocity,
-    estimate: { string: n.string, fret: n.fret, probability: 1, alternatives: [] },
-  })), [events, glowKey]);
   const at = Math.max(0, bars.findIndex((b) => time >= b.start && time < b.end));
   const bar = bars[at];
   const patch = useMemo(() => (bar ? { showScale: false, showChord: true, chordRootPc: bar.chord.rootPc, chordTypeId: bar.chord.typeId } : undefined), [bar]);
@@ -115,8 +109,7 @@ export function ArpeggioPanel({ tab, tabTempo, name, suspended, onPlay }: {
             </span>
           ))}
         </div>
-        <AsciiTab tab={events} tuning={s.tuning} tempo={tempo} playing={glowing} testId="arpeggio-tab" className="mb-3" />
-        <FretboardView testId="arpeggio-fretboard" hideLive extraActive={active} settingsPatch={patch} suggestWindow={bar?.frets ?? null} modeOverride="smart" toolbar={false} legend={false} />
+        <TabFretboard tab={events} tempo={tempo} playing={glowing} tabTestId="arpeggio-tab" neckTestId="arpeggio-fretboard" settingsPatch={patch} suggestWindow={bar?.frets ?? null} />
         <div className="mt-3 flex flex-wrap items-center gap-1 text-xs">
           <Button className="!py-1" onClick={() => download(`${title}.txt`, ascii(), 'text/plain')}><Download size={12} />TXT</Button>
           <Button className="!py-1" onClick={() => download(`${title}.mid`, toMidiFile(events, tempo, s.tuning.length) as Uint8Array<ArrayBuffer>, 'audio/midi')}><Download size={12} />MIDI</Button>

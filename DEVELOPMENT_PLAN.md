@@ -227,6 +227,14 @@ Request: melodic arpeggios for practice based on the generated tab, without jump
 - Tests: the limits are checked on every note for 600 random chord sequences (all chord types, 5 tunings, capo 0–3, both spans); chords, register, repeatability. One browser check.
 - ⚠️ Bars follow the tab's tempo setting (tempo is not detected), so a wrong tempo splits the chords in the wrong places. Chords from single notes are estimates. "Melodic" is a set of rules, not measured with listeners.
 
+### Tab and fretboard together (user request, 2026-12-27)
+
+Request: show the fretboard and the tab together, with the played notes highlighted on the fretboard.
+
+- ✅ `components/TabFretboard.tsx`: tab with a horizontal neck directly under it, used by the main tab in Recording Analysis (the neck moved there from above the editor), the Fretboard Live tab and Practice arpeggios. One set of note ids drives both. The neck shows only the tab's notes (chord tones too for arpeggios), not the scale from Settings.
+- ✅ Fixed: markers faded in from invisible each time a note was lit or released, so the playing note blinked off the neck. They now start at 60 % and grow.
+- Tests: browser checks watch every frame of playback in all three places (same frets in tab and neck, marker never under 50 % opacity).
+
 ## Phase 4 — Polyphonic chord intelligence ✅ (detector gain not achieved; documented)
 
 All numbers are in BENCHMARKS.md.
