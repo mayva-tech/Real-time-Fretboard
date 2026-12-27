@@ -89,18 +89,18 @@ describe('practice arpeggios from a tab', () => {
     expect(new Set([0, 1, 2, 3, 4, 5].map(line)).size).toBeGreaterThan(3);
   });
 
-  it('keeps its promises for every chord type, tuning, capo and span', () => {
+  // 600 random exercises in batches, so that a slow machine stays far from the time limit of one test
+  it.each([1, 2, 3, 4, 5, 6])('keeps its promises for every chord type, tuning, capo and span (batch %i)', (batch) => {
     const tunings = [TUNING, [38, 45, 50, 55, 59, 64], [38, 45, 50, 54, 57, 62], [28, 33, 38, 43], [35, 40, 45, 50, 55, 59, 64]];
-    let x = 7;
+    let x = 7919 * batch;
     const rand = (n: number) => { x = (Math.imul(x, 1103515245) + 12345) >>> 0; return Math.floor((x / 4294967296) * n); };
     const types = Object.keys(CHORD_BY_ID);
-    for (let k = 0; k < 600; k++) {
+    for (let k = 0; k < 100; k++) {
       const tuning = tunings[rand(tunings.length)], capo = rand(4), span = 4 + rand(2);
       const chords: ArpeggioChord[] = Array.from({ length: 1 + rand(8) }, (_, i) => ({ rootPc: rand(12), typeId: types[rand(types.length)], symbol: '', start: i, end: i + 1, tabFret: rand(5) ? capo + rand(20 - capo) : null, tabMidi: rand(3) ? 45 + rand(40) : null, anchorMidi: rand(3) ? 45 + rand(40) : null }));
       const ex = generateArpeggios(chords, { tuning, capo, span, fretCount: 22, maxFrets: comfortFrets(tuning.length, 22, 17, 19), seed: k, style: rand(2) ? 'melodic' : 'chord-tones', key: rand(4) ? { rootPc: rand(12), mode: rand(2) ? 'major' : 'minor' } : null });
-      if (!ex.bars.length) console.log(k, tuning.length, capo, span, JSON.stringify(chords.map(c=>[c.rootPc,c.typeId,c.tabFret])));
-      if (ex.bars.length) expect(ex.bars.length, `case ${k}`).toBe(chords.length);
-      if (ex.bars.length) check(ex, span, capo);
+      expect(ex.bars.length, `case ${k}`).toBe(chords.length);
+      check(ex, span, capo);
     }
   });
 
