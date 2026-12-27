@@ -12,6 +12,7 @@ import { download, printHtml } from '../utils/download';
 import { midiToNoteName } from '../utils/FrequencyUtils';
 import { CHORD_BY_ID } from '../theory/ChordEngine';
 import { KEY_NAMES } from '../theory/NoteUtils';
+import { DistortionToggle } from '../components/DistortionToggle';
 import { useLive } from '../store/AppStore';
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
@@ -49,11 +50,12 @@ export function AnalysisPage() {
 
   // render the tab as audio when it is needed and the tab changed (debounced while editing)
   const needTab = (listen === 'tab' || listen === 'both') && a.tab.length > 0;
+  const tone = useSettings((x) => (x.tabDistortion ? x.tabDistortionStyle : 'clean'));
   useEffect(() => {
     if (!needTab) return;
     const id = setTimeout(renderTabAudio, 250);
     return () => clearTimeout(id);
-  }, [needTab, a.tab]);
+  }, [needTab, a.tab, tone]);
 
   // playback clock: requestAnimationFrame while playing, A–B loop, tab audio kept in step with the recording
   useEffect(() => {
@@ -104,7 +106,7 @@ export function AnalysisPage() {
     listenRef.current = 'tab';
     const st = analysisStore.get();
     const el = tabAudio.current;
-    if (st.tabAudio?.tab === st.tab && el && el.readyState > 0) {
+    if (st.tabAudio?.tab === st.tab && st.tabAudio.tone === tone && el && el.readyState > 0) {
       el.currentTime = time;
       void el.play().then(() => setPlaying(true)).catch(() => undefined);
     } else { pendingTabPlay.current = true; renderTabAudio(); }
@@ -371,6 +373,7 @@ function TabEditor({ time, playing, tabPlaying, onPlayTab, selected, onSelect }:
     <Panel title="Tablature editor" testId="tab-editor" right={<Badge tone={estimated ? 'amber' : 'blue'}>{estimated ? 'estimated positions' : 'confirmed / edited'}</Badge>}>
       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-zinc-400">
         <Button testId="tab-play" variant={tabPlaying ? 'default' : 'primary'} className="!py-1" onClick={onPlayTab} title="Play the generated tab (from the playback position)">{tabPlaying ? <><Pause size={12} /> Pause tab</> : <><Play size={12} /> Play tab</>}</Button>
+        <DistortionToggle />
         <Button testId="tab-undo" className="!py-1" disabled={!canUndo} onClick={undoTab} title="Undo (Ctrl+Z)"><Undo2 size={12} /> Undo</Button>
         <Button testId="tab-redo" className="!py-1" disabled={!canRedo} onClick={redoTab} title="Redo (Ctrl+Y)"><Redo2 size={12} /> Redo</Button>
         <label className="flex items-center gap-1">Tempo <input aria-label="Tab tempo" type="number" min={30} max={260} value={tempo} onChange={(e) => analysisStore.set({ tempo: +e.target.value || 90 })} className="w-14 rounded bg-ink-900 px-1 py-0.5" /> BPM</label>

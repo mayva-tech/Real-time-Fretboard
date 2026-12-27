@@ -86,6 +86,10 @@ export interface Settings {
   positionEngine: 'beam' | 'greedy';
   /** fingering paths kept by the beam tracker */
   positionHypotheses: number;
+  /** play the tab through a distorted electric guitar amp (tab playback only) */
+  tabDistortion: boolean;
+  /** amp voicing when distortion is on */
+  tabDistortionStyle: 'blues' | 'metal';
   /** keep generated tab within a playable hand span (open strings exempt) */
   handSpanLimit: boolean;
   /** widest fret stretch allowed between nearby fretted notes */
@@ -223,6 +227,8 @@ export const DEFAULT_SETTINGS: Settings = {
   playingStyle: 'balanced',
   positionEngine: 'beam',
   positionHypotheses: 8,
+  tabDistortion: false,
+  tabDistortionStyle: 'blues',
   handSpanLimit: true,
   handSpanFrets: 4,
   handSpanStrictness: 'normal',

@@ -209,6 +209,15 @@ Request: play the tab with dynamics, not notes that just end: sustain, bends, pa
 
 - ⚠️ Limits: synthetic palm mutes only (real ones vary with palm pressure; a very light mute rings too long to be caught). A note stopped by lifting the fretting finger (staccato) also dies fast and is read as palm-muted. Distortion compresses the level, so accents are not found on distorted guitar. Chord/auto analysis does not detect palm mutes yet. Playback dynamics never invent bends or vibrato: those come only from the measured pitch or the tab's own marks.
 
+### Distortion toggle for tab playback (user request, 2026-12-27)
+
+Request: a toggle that adds distortion to the played notes, for a blues / metal electric guitar tone.
+
+- ✅ `ampTone` in `analysis/TabSynth.ts` (`renderTab({ tone })`): **Blues** = low cut 90 Hz, mid hump 800 Hz, asymmetric soft clip at ≈ ×14 (even harmonics; soft picking stays cleaner), warm top (3.6/4.2 kHz). **Metal** = tight low cut 140 Hz, two high-gain stages (≈ ×60), scooped mids (−6 dB at 500 Hz), presence +3 dB at 2.5 kHz, top cut 5 kHz. Output level matched to the clean RMS (×0.8). The whole tab goes through the amp together, so chords intermodulate like a real amp.
+- ✅ **Distortion on/off** button with a Blues / Metal choice next to Play tab (Recording Analysis) and Play back (Fretboard Live tab); saved in settings. In Recording Analysis switching it re-renders the tab and playback carries on from the same place; in Fretboard Live it applies from the next Play back.
+- Tests: upper harmonics (4–16) vs the lowest three, on an attack window: blues ≥ 1.3× clean, metal ≥ 2× blues; distorted note sustains ≥ 1.5× longer; silence stays silent; clean unchanged. Browser check: the toggle re-renders the tab audio and is remembered.
+- ⚠️ A simple waveshaper + filters, not an amp/cabinet model from measurements; it affects playback only (never analysis, exports or the tab review).
+
 ## Phase 4 — Polyphonic chord intelligence ✅ (detector gain not achieved; documented)
 
 All numbers are in BENCHMARKS.md.

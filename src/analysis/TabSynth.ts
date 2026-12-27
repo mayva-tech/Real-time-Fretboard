@@ -35,6 +35,71 @@ export interface TabSynthOptions {
   maxRing?: number;
   /** dynamics, accents and sustain (default true) */
   expressive?: boolean;
+  /** amp tone: clean (default), blues overdrive or metal high gain (see ampTone) */
+  tone?: AmpTone;
+}
+
+export type AmpTone = 'clean' | 'blues' | 'metal';
+
+/** RBJ biquad, in place. */
+function biquad(x: Float32Array, sr: number, type: 'lp' | 'hp' | 'peak', f: number, q: number, gainDb = 0): void {
+  const w = (2 * Math.PI * f) / sr, cw = Math.cos(w), al = Math.sin(w) / (2 * q), A = Math.pow(10, gainDb / 40);
+  let b0: number, b1: number, b2: number, a0: number, a1: number, a2: number;
+  if (type === 'lp') { b0 = (1 - cw) / 2; b1 = 1 - cw; b2 = b0; a0 = 1 + al; a1 = -2 * cw; a2 = 1 - al; }
+  else if (type === 'hp') { b0 = (1 + cw) / 2; b1 = -(1 + cw); b2 = b0; a0 = 1 + al; a1 = -2 * cw; a2 = 1 - al; }
+  else { b0 = 1 + al * A; b1 = -2 * cw; b2 = 1 - al * A; a0 = 1 + al / A; a1 = -2 * cw; a2 = 1 - al / A; }
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  for (let i = 0; i < x.length; i++) {
+    const x0 = x[i];
+    const y = (b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2) / a0;
+    x2 = x1; x1 = x0; y2 = y1; y1 = y;
+    x[i] = y;
+  }
+}
+
+/**
+ * Electric guitar amp, in place: tighten the lows, push the mids/highs into the
+ * clipper, clip, then a 4×12 cabinet-like band limit.
+ *  - blues: medium gain (≈ ×14) into an asymmetric soft clipper (even harmonics, touch
+ *    sensitive: soft picking stays cleaner), mid hump around 800 Hz, warm top (3.6 kHz);
+ *  - metal: two high-gain stages (≈ ×60 in all), tight low end (HP 140 Hz before the
+ *    clip), scooped mids (−6 dB at 500 Hz), presence at 2.5 kHz, top cut at 5 kHz.
+ * Level is matched to the clean signal's RMS so the toggle does not jump in volume.
+ */
+export function ampTone(x: Float32Array, sr: number, tone: AmpTone): void {
+  if (tone === 'clean' || !x.length) return;
+  let e0 = 0;
+  for (let i = 0; i < x.length; i++) e0 += x[i] * x[i];
+  if (e0 === 0) return;
+  const metal = tone === 'metal';
+  biquad(x, sr, 'hp', metal ? 140 : 90, 0.707);
+  biquad(x, sr, 'peak', metal ? 1200 : 800, 0.8, metal ? 6 : 4);
+  let peak = 0;
+  for (let i = 0; i < x.length; i++) peak = Math.max(peak, Math.abs(x[i]));
+  const norm = 1 / (peak || 1);
+  if (metal) {
+    const bias = 0.1, off = Math.tanh(bias);
+    for (let i = 0; i < x.length; i++) {
+      const a = Math.tanh(x[i] * norm * 9 + bias) - off;
+      x[i] = Math.tanh(a * 7);
+    }
+    biquad(x, sr, 'peak', 500, 0.9, -6);
+    biquad(x, sr, 'peak', 2500, 1, 3);
+    biquad(x, sr, 'lp', 5000, 0.707);
+    biquad(x, sr, 'lp', 5000, 0.707);
+    biquad(x, sr, 'hp', 80, 0.707);
+  } else {
+    const bias = 0.25, off = Math.tanh(bias);
+    for (let i = 0; i < x.length; i++) x[i] = Math.tanh(x[i] * norm * 14 + bias) - off;
+    biquad(x, sr, 'lp', 3600, 0.707);
+    biquad(x, sr, 'lp', 4200, 0.707);
+    biquad(x, sr, 'hp', 70, 0.707);
+  }
+  let e1 = 0;
+  for (let i = 0; i < x.length; i++) e1 += x[i] * x[i];
+  // a distorted guitar sounds louder at the same RMS: sit a little under the clean level
+  const g = e1 > 0 ? 0.8 * Math.sqrt(e0 / e1) : 0;
+  for (let i = 0; i < x.length; i++) x[i] *= g;
 }
 
 /** A rest this long ends a phrase: the note before it rings out. */
@@ -188,6 +253,7 @@ export function renderTab(tab: TabEvent[], o: TabSynthOptions): Float32Array {
       out[s0 + k] += tone[k] * g;
     }
   });
+  ampTone(out, sr, o.tone ?? 'clean');
   let peak = 0;
   for (let i = 0; i < out.length; i++) peak = Math.max(peak, Math.abs(out[i]));
   if (peak > 0.95) for (let i = 0; i < out.length; i++) out[i] *= 0.95 / peak;

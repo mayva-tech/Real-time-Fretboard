@@ -29,7 +29,7 @@ export interface AnalysisState {
   tempo: number;
   error: string | null;
   /** the tab rendered as audio (WAV object URL) and the tab it was rendered from */
-  tabAudio: { url: string; tab: TabEvent[] } | null;
+  tabAudio: { url: string; tab: TabEvent[]; tone: string } | null;
   reviewing: boolean;
   reviewProgress: number;
   /** last tab review: agreement before/after and what each pass changed */
@@ -166,13 +166,14 @@ export function openLiveTab(): void {
 /** Render the current tab as plucked-string audio (for playing the tab alone or with the recording). */
 export function renderTabAudio(): void {
   const st = analysisStore.get();
-  if (st.tabAudio?.tab === st.tab) return;
-  if (st.tabAudio) URL.revokeObjectURL(st.tabAudio.url);
   const s = settingsStore.get();
+  const tone = s.tabDistortion ? s.tabDistortionStyle : 'clean';
+  if (st.tabAudio?.tab === st.tab && st.tabAudio.tone === tone) return;
+  if (st.tabAudio) URL.revokeObjectURL(st.tabAudio.url);
   const end = st.tab.reduce((m, n) => Math.max(m, n.start + n.duration + 1), 0);
-  const pcm = renderTab(st.tab, { sampleRate: SR, duration: Math.max(st.duration, end, 0.5), a4: s.a4 });
+  const pcm = renderTab(st.tab, { sampleRate: SR, duration: Math.max(st.duration, end, 0.5), a4: s.a4, tone });
   const url = URL.createObjectURL(new Blob([encodeWav16(pcm, SR) as Uint8Array<ArrayBuffer>], { type: 'audio/wav' }));
-  analysisStore.set({ tabAudio: { url, tab: st.tab } });
+  analysisStore.set({ tabAudio: { url, tab: st.tab, tone } });
 }
 
 /** True when the recording is available for a tab review. */

@@ -367,6 +367,15 @@ try {
   const tabBtn = await page.textContent('[data-testid=tab-play]');
   await page.click('[data-testid=tab-play]');
   check('Analysis: Play tab plays the generated tab and the number being played glows', glow.length === 1 && /^\d+/.test(glow[0]) && /Pause/.test(tabBtn), `glowing: ${glow.join(' ')} · button: ${tabBtn}`);
+  // distortion toggle: the tab is re-rendered through the amp, Blues/Metal offered, choice remembered
+  const srcClean = await page.$eval('[data-testid=tab-audio]', (e) => e.src);
+  await page.click('[data-testid=tab-distortion]');
+  await page.waitForFunction((s0) => document.querySelector('[data-testid=tab-audio]')?.src !== s0, srcClean, { timeout: 5000 }).catch(() => undefined);
+  const srcDist = await page.$eval('[data-testid=tab-audio]', (e) => e.src);
+  const styleShown = !!(await page.$('[data-testid=tab-distortion-style]'));
+  const saved = await page.evaluate(() => new Promise((r) => setTimeout(() => r(Object.values(localStorage).some((v) => v.includes('"tabDistortion":true'))), 400)));
+  await page.click('[data-testid=tab-distortion]');
+  check('Analysis: Distortion toggle re-renders the tab through the amp (Blues / Metal) and is remembered', srcDist !== srcClean && styleShown && saved, `re-rendered ${srcDist !== srcClean} · style ${styleShown} · saved ${saved}`);
   await page.click('[data-testid=tab-review-run]');
   await page.waitForSelector('[data-testid=tab-review-result]', { timeout: 20000 });
   const rev = await page.textContent('[data-testid=tab-review-result]');

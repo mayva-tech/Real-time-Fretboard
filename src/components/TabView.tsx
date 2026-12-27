@@ -9,6 +9,7 @@ import { positionsForMidi } from '../guitar/FretboardMapper';
 import { controller } from '../store/LiveController';
 import { Badge, Button, Panel } from './ui';
 import { AsciiTab } from './AsciiTab';
+import { DistortionToggle } from './DistortionToggle';
 import { download } from '../utils/download';
 
 function loadAudio(el: HTMLAudioElement, url: string, onEnded: () => void): void {
@@ -42,7 +43,7 @@ export function TabView() {
     if (liveStore.get().listening && liveStore.get().source !== 'simulation') return;
     const t0 = tab[0].start;
     const shifted = tab.map((e) => ({ ...e, start: e.start - t0, duration: e.duration || 0.4 }));
-    const pcm = renderTab(shifted, { sampleRate: 48000, a4: s.a4 });
+    const pcm = renderTab(shifted, { sampleRate: 48000, a4: s.a4, tone: s.tabDistortion ? s.tabDistortionStyle : 'clean' });
     if (player.current?.src) URL.revokeObjectURL(player.current.src);
     const el = player.current ?? new Audio();
     player.current = el;
@@ -71,6 +72,7 @@ export function TabView() {
           <Circle size={12} className={recording ? 'fill-rose-500 text-rose-500' : ''} /> {recording ? 'Recording' : 'Paused'}
         </Button>
         <Button testId="tab-playback" className="!py-1" disabled={!tab.length} onClick={() => (playing ? stop() : void play())}>{playing ? <><Pause size={12} /> Stop</> : <><Play size={12} /> Play back</>}</Button>
+        <DistortionToggle testId="live-tab-distortion" />
         <label className="flex items-center gap-1 text-zinc-400">Tempo <input type="number" min={30} max={240} value={tempo} onChange={(e) => setTempo(+e.target.value || 90)} className="w-14 rounded bg-ink-900 px-1 py-0.5" /> BPM</label>
         <span className="ml-auto flex flex-wrap gap-1">
           <Button className="!py-1" disabled={!tab.length} onClick={() => download('fretboard-live-tab.txt', ascii, 'text/plain')}><Download size={12} />TXT</Button>
