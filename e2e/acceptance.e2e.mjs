@@ -206,7 +206,11 @@ try {
   await page.click('[data-testid=tab-playback]');
   const liveSync = await neckFollowsTab('tab-ascii', 'tab-fretboard', 750);
   check('Live tab: the neck under the tab lights the note that glows, without blinking', followed(liveSync), JSON.stringify(liveSync));
-  const liveGlow = await page.$$eval('[data-testid=tab-ascii] [data-playing]', (els) => els.map((e) => `${e.dataset.tabNote}:${e.textContent}`));
+  // the second note, whenever this machine gets to it (there is a silent gap before it)
+  const liveGlow = await (await page.waitForFunction(() => {
+    const g = [...document.querySelectorAll('[data-testid=tab-ascii] [data-playing]')].map((e) => `${e.dataset.tabNote}:${e.textContent}`);
+    return g.some((x) => x.startsWith('9002')) ? g : null;
+  }, null, { timeout: 5000 }).catch(() => null))?.jsonValue() ?? [];
   await page.waitForTimeout(1500);
   const liveGlowAfter = await page.$$eval('[data-testid=tab-ascii] [data-playing]', (els) => els.filter((e) => e.dataset.tabNote.startsWith('900')).length); // detected notes (live) may glow
   check('Live tab: the number being played back glows, then stops', liveGlow.join() === '9002:7' && liveGlowAfter === 0, `during: ${liveGlow.join(' ')} · after: ${liveGlowAfter}`);
