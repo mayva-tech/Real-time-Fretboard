@@ -6,6 +6,7 @@ import { trackerFor, type ProfileId, type TrackerParams } from '../audio/Detecti
 import { PositionService } from '../guitar/PositionService';
 import { ContourRecorder, PITCH_STEP, sustainedBend } from '../guitar/PitchContour';
 import { comfortFrets } from '../guitar/FretboardMapper';
+import { markSoundTechniques } from './NoteDynamics';
 import { DEFAULT_HAND_SPAN, pentatonicBoxes, pentatonicRoot, type HandSpan } from '../guitar/PositionTracker';
 import { PositionPreferences } from '../guitar/PositionPreferences';
 import type { PlayingStyle } from '../guitar/PositionEstimator';
@@ -40,6 +41,8 @@ export interface AnalyzeOptions {
   handSpan?: HandSpan | null;
   /** highest comfortable fret per string (see comfortFrets); undefined = default 17/19, null = off */
   maxFrets?: number[] | null;
+  /** detect palm mutes and accents from each note's decay and level (single-note analysis; default true) */
+  soundTechniques?: boolean;
   /** prefer the pentatonic boxes of the detected key when placing single notes (default true) */
   pentatonicBoxes?: boolean;
   /** progress 0..1 */
@@ -60,6 +63,10 @@ export interface AnalyzedNote {
   articulation: string;
   /** largest bend while the note sounded (cents above the fretted note) */
   bendCents: number;
+  /** played louder than its neighbours (single-note analysis) */
+  accent?: boolean;
+  /** attack level (dBFS) measured at the refined onset (single-note analysis) */
+  levelDb?: number;
   vibrato: boolean;
   /** pitch contour (cents from midi every PITCH_STEP s), single-note mode only; see guitar/PitchContour */
   pitchCents?: number[];
@@ -180,6 +187,8 @@ export async function analyzeRecording(signal: Float32Array, o: AnalyzeOptions):
   if (monoOpen) { monoOpen.end = duration; finishTech(); }
   for (const n of open.values()) n.end = duration;
   if (o.mode === 'mono') mergeBendChains(raw);
+  // palm mutes and accents live in how a note sounds (its decay and level), not its pitch
+  if (o.mode === 'mono' && o.soundTechniques !== false) markSoundTechniques(raw, signal, o.sampleRate, o.a4);
 
   function finishTech() {
     if (monoOpen && contour) monoOpen.pitchCents = contour.finish();
@@ -304,6 +313,7 @@ export function toTabEvents(notes: AnalyzedNote[]): TabEvent[] {
     id: n.id, midi: n.midi, string: n.string, fret: n.fret, start: n.start, duration: Math.max(0, n.end - n.start),
     confirmed: false, articulation: n.articulation, velocity: n.velocity, velocityEstimated: true,
     detectionConfidence: n.confidence, positionScore: n.positionScore, audioTime: n.start, source: 'file' as const,
+    ...(n.accent ? { accent: true } : {}),
     ...(n.bendCents >= 30 ? { bendCents: Math.round(n.bendCents) } : {}), ...(n.pitchCents ? { pitchCents: n.pitchCents } : {}),
   }));
 }

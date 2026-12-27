@@ -305,6 +305,17 @@ Box breaks: fretted notes whose phrase (2 s, no rest > 0.8 s) spreads over more 
 
 Box penalty sweep (beam 8, with boxes; hand-written / generated accuracy, breaks): 0 → 83.9% / 55.4%, 27 / 61; 0.6 → 82.0% / 54.4%, 22 / 31; 1.5 (chosen) → 82.0% / 53.8%, 20 / 18; 3 → 20 / 9 breaks. 1.5 keeps accuracy at or above the old default while removing most box breaks.
 
+### Palm mutes and accents (2026-12-27)
+
+`src/benchmarks/palmMuteBenchmark.ts`, single-note analysis, 110 BPM eighths, 3 riffs × 3 seeds = 144 notes per condition (76 palm-muted, 40 accented); matched notes only (onset within 0.13 s, same pitch: 128 clean, 127 distorted).
+
+| Condition | PM TP | PM FP | PM FN | PM precision | PM recall | Accent TP | FP | FN |
+|---|---|---|---|---|---|---|---|---|
+| clean | 66 | 0 | 10 | 1.00 | 0.87 | 22 | 5 | 18 |
+| distorted | 63 | 0 | 12 | 1.00 | 0.84 | 1 | 1 | 39 |
+
+False palm mutes on the 6 solo patterns (all notes ringing), eighths + sixteenths at 96 BPM: clean 1 of 188 notes (sixteenth tremolo), distorted 0 of 189. Decay threshold chosen from the measured distributions: ringing notes 9–57 dB/s (max), palm mutes median 110–131 dB/s, cut notes 500+ dB/s.
+
 ## Phase 4 — chord intelligence benchmark (§18–20)
 
 `npm run bench` → `bench-results/chord-intel-<label>.md` (`chord-intel.bench.test.ts`, voicings in `chordCorpus.ts`).

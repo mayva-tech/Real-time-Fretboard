@@ -130,7 +130,7 @@ export function buildPerformance(pattern: Pattern, bpm: number, perBeat: number,
   return { signal: out, truth };
 }
 
-function applyCondition(o: Float32Array, c: Condition, r: () => number) {
+export function applyCondition(o: Float32Array, c: Condition, r: () => number) {
   if (c === 'noisy') {
     // ≈ -46 dBFS broadband hum + hiss: 60 Hz mains plus white noise
     for (let i = 0; i < o.length; i++) o[i] += 0.003 * Math.sin((2 * Math.PI * 60 * i) / SR) + (r() * 2 - 1) * 0.006;

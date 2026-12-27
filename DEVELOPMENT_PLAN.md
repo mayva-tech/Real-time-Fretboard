@@ -191,6 +191,24 @@ Request: when the tab is generated, prioritise notes in the pentatonic box, near
 
 - ⚠️ Accuracy is against the fingering the phrase was written with; those phrases sometimes shift where a box would not, so staying in the box can disagree with the original player. Without a clear pentatonic key only the 4-fret box rule applies, and on the generated corpus that matches the original fingering less often (beam 8: 49.4% → 45.8%) while cutting box breaks 103 → 21.
 
+### Dynamics and expression in tab playback (user request, 2026-12-27)
+
+Request: play the tab with dynamics, not notes that just end: sustain, bends, palm mutes, emphasis and musicality.
+
+- ✅ **Sustain** (`analysis/TabSynth.ts`): a note rings until the next note on its string, at least 0.35 s past its detected end; the last note before a rest (≥ 0.45 s) rings out (+1.4 s, up to 3.5 s) with a gentle fade. Before, every note stopped 0.15 s after its detected end.
+- ✅ **Dynamics** (`noteDynamics`): loudness follows each note's measured picking strength, ranked across the tab (0.45…1) so the contrast is audible; accents ×1.3; the first note after a rest and the top note of each phrase ×1.08; harder notes are plucked brighter. `expressive: false` keeps the old rendering.
+- ✅ **Palm mute detection** (`analysis/NoteDynamics.ts`, single-note analysis): the attack is found again at the energy rise (detection lags the pick by up to 0.1 s), then the decay of the 5 ms envelope is measured from 20 ms after the peak to the next attack. 85–250 dB/s = palm mute (ringing notes decay ~10–60 dB/s; faster than 250 = a note cut dead). Palm mutes play as a dark, low-passed thump that dies in ~0.1 s.
+- ✅ **Accents**: attack ≥ 2.5 dB above the median of its ±4 neighbours of the same kind (muted vs open).
+- ✅ Tab shows a technique row above the strings: `PM----` runs and `>` accents (also in TXT export/print).
+- **Measured** (`benchmarks/palmMuteBenchmark.ts`: 3 riffs mixing palm-muted chugs and ringing notes, 3 seeds, 144 notes per condition; false palm mutes on the 6 solo patterns at eighths and sixteenths, all ringing):
+
+  | | Palm mute precision | recall | False palm mutes on ringing notes | Accent precision | recall |
+  |---|---|---|---|---|---|
+  | Clean | 1.00 | 0.87 | 1 / 188 | 0.81 | 0.55 |
+  | Distorted | 1.00 | 0.84 | 0 / 189 | — | 0.03 |
+
+- ⚠️ Limits: synthetic palm mutes only (real ones vary with palm pressure; a very light mute rings too long to be caught). A note stopped by lifting the fretting finger (staccato) also dies fast and is read as palm-muted. Distortion compresses the level, so accents are not found on distorted guitar. Chord/auto analysis does not detect palm mutes yet. Playback dynamics never invent bends or vibrato: those come only from the measured pitch or the tab's own marks.
+
 ## Phase 4 — Polyphonic chord intelligence ✅ (detector gain not achieved; documented)
 
 All numbers are in BENCHMARKS.md.

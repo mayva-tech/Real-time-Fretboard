@@ -25,6 +25,8 @@ export interface TabEvent {
   audioTime?: number;
   /** where the note came from */
   source?: 'live' | 'simulation' | 'midi' | 'file';
+  /** played noticeably harder than its neighbours (shown as > above the tab, played louder and brighter) */
+  accent?: boolean;
   /** largest bend while the note sounded (cents above the fretted note), when measured */
   bendCents?: number;
   /** pitch contour (cents from `midi`, every PITCH_STEP s from the start), when measured: bends, vibrato, slides as played */
@@ -74,6 +76,8 @@ export function layoutAsciiTab(events: TabEvent[], tuning: number[], opts: Parti
   const grid: string[][] = Array.from({ length: strings }, () => Array(measures * slotsPerMeasure).fill('-'.repeat(cell)));
   const ids: (number | undefined)[][] = Array.from({ length: strings }, () => []);
   const used = new Map<string, number>();
+  // technique row above the strings: P.M. runs and accents (>)
+  const muted: boolean[] = [], accent: boolean[] = [];
   for (const e of [...events].sort((a, b) => a.start - b.start)) {
     let s = Math.round(e.start / slot);
     // nudge forward if the cell on that string is taken (fast runs)
@@ -83,12 +87,33 @@ export function layoutAsciiTab(events: TabEvent[], tuning: number[], opts: Parti
     const mark = `${e.fret}${articulationMark(e.articulation)}`;
     grid[strings - 1 - e.string][s] = mark.padEnd(cell, '-').slice(0, cell);
     ids[strings - 1 - e.string][s] = e.id;
+    if (e.articulation === 'palm-mute') muted[s] = true;
+    if (e.accent) accent[s] = true;
   }
+  const slots = grid[0].length;
+  const annot = (k: number): string => {
+    // a P.M. run continues over gaps of up to one empty slot
+    const inRun = (j: number) => !!muted[j] || (!!muted[j - 1] && !!muted[j + 1]);
+    const a = accent[k] ? '>' : '';
+    if (inRun(k)) return !inRun(k - 1) ? 'PM' + (a || '-') : a ? '>--' : '---';
+    return a.padEnd(cell, ' ');
+  };
   const names = tuning.map((m) => midiToNoteName(m).replace(/\d+$/, '')).reverse();
   const width = Math.max(...names.map((n) => n.length));
   const estimated = events.some((e) => !e.confirmed && !e.edited);
   const lines: TabLine[] = [{ text: `Fretboard Live tab · ${o.tempo} BPM · ${estimated ? 'ESTIMATED positions (audio)' : 'confirmed positions'}`, notes: [] }, { text: '', notes: [] }];
   for (let m0 = 0; m0 < measures; m0 += o.measuresPerLine) {
+    const m1 = Math.min(measures, m0 + o.measuresPerLine);
+    let any = false;
+    for (let k = m0 * slotsPerMeasure; k < Math.min(slots, m1 * slotsPerMeasure); k++) if (muted[k] || accent[k]) any = true;
+    if (any) {
+      let text = ' '.repeat(width + 1);
+      for (let m = m0; m < m1; m++) {
+        for (let k = m * slotsPerMeasure; k < (m + 1) * slotsPerMeasure; k++) text += annot(k);
+        text += ' ';
+      }
+      lines.push({ text: text.replace(/\s+$/, ''), notes: [] });
+    }
     for (let r = 0; r < strings; r++) {
       let text = `${names[r].padStart(width)}|`;
       const notes: TabLine['notes'] = [];
