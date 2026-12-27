@@ -64,6 +64,33 @@ export interface TabLine {
   notes: { id: number; col: number; len: number }[];
 }
 
+/**
+ * The part of each tab line covered by the notes in `marked`, as [from, to) columns by
+ * line index: one block over all strings of a system, widened to the bar lines where no
+ * other note is in between.
+ */
+export function markedColumns(lines: TabLine[], marked: ReadonlySet<number>): Map<number, [number, number]> {
+  const out = new Map<number, [number, number]>();
+  if (!marked.size) return out;
+  const isString = (i: number) => i < lines.length && /^\s*[^\s|]+\|/.test(lines[i].text);
+  for (let i = 0; i < lines.length; i++) {
+    if (!isString(i)) continue;
+    let end = i;
+    while (isString(end)) end++;
+    const notes = lines.slice(i, end).flatMap((l) => l.notes);
+    const inside = notes.filter((n) => marked.has(n.id));
+    if (inside.length) {
+      let from = Math.min(...inside.map((n) => n.col)), to = Math.max(...inside.map((n) => n.col + n.len));
+      const open = lines[i].text.lastIndexOf('|', from), close = lines[i].text.indexOf('|', to);
+      if (open >= 0 && !notes.some((n) => n.col > open && n.col < from)) from = open + 1;
+      if (close >= 0 && !notes.some((n) => n.col >= to && n.col < close)) to = close;
+      for (let k = i; k < end; k++) out.set(k, [from, to]);
+    }
+    i = end;
+  }
+  return out;
+}
+
 /** Lay out six-string ASCII tablature (top line = highest string), keeping note positions. */
 export function layoutAsciiTab(events: TabEvent[], tuning: number[], opts: Partial<TabOptions> = {}): TabLine[] {
   const o = { ...DEFAULT_OPTS, ...opts };

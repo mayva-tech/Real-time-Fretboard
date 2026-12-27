@@ -235,6 +235,12 @@ Request: show the fretboard and the tab together, with the played notes highligh
 - ✅ Fixed: markers faded in from invisible each time a note was lit or released, so the playing note blinked off the neck. They now start at 60 % and grow.
 - Tests: browser checks watch every frame of playback in all three places (same frets in tab and neck, marker never under 50 % opacity).
 
+### Tappable chords in Practice arpeggios (user request, 2026-12-27)
+
+- ✅ Tapping a chord names its notes, shows them on the neck and shades its part of the exercise and of the tab it came from (`markedColumns` in TablatureGenerator, `marked` in AsciiTab). Tap again to clear. While playing, a tap jumps there and the shading follows the music; Play starts from the tapped chord.
+- ✅ Fixed: a long tab scrolled its box to the wrong place, so the playing note could be out of sight.
+- Tests: column ranges (unit), tap and clear (browser).
+
 ## Phase 4 — Polyphonic chord intelligence ✅ (detector gain not achieved; documented)
 
 All numbers are in BENCHMARKS.md.

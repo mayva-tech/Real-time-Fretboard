@@ -411,6 +411,23 @@ try {
   const arpGlow = await page.$$eval('[data-testid=arpeggio-tab] [data-playing]', (els) => els.length);
   const arpNeck = await page.$$eval('[data-testid=arpeggio-fretboard] [data-testid=live-marker]', (els) => els.length);
   await page.click('[data-testid=arpeggio-play]');
+  // tap a chord: its notes on the neck, its part shaded in the exercise and in the tab it came from; tap again to clear
+  const chordView = () => page.evaluate(() => {
+    const q = (sel) => [...document.querySelectorAll(sel)];
+    return { pressed: q('[data-testid=arpeggio-chords] [aria-pressed=true]').length, notes: document.querySelector('[data-testid=arpeggio-chord-notes]').textContent,
+      arp: q('[data-testid=arpeggio-tab] [data-marked]').length, src: q('[data-testid=analysis-tab] [data-marked]').length,
+      arpNotes: q('[data-testid=arpeggio-tab] [data-marked] [data-tab-note]').length, srcNotes: q('[data-testid=analysis-tab] [data-marked] [data-tab-note]').length };
+  });
+  const lastChord = page.locator('[data-testid=arpeggio-chords] button').last();
+  await page.waitForFunction(() => /Play/.test(document.querySelector('[data-testid=arpeggio-play]').textContent));
+  const idle = await chordView();
+  await lastChord.click();
+  await page.waitForTimeout(150);
+  const tapped = await chordView();
+  await lastChord.click();
+  await page.waitForTimeout(150);
+  const untapped = await chordView();
+  check('Practice arpeggios: tapping a chord shows its notes and shades its part of both tabs', idle.pressed === 0 && idle.arp === 0 && tapped.pressed === 1 && /Notes of .+ – /.test(tapped.notes) && tapped.arp === 6 && tapped.src >= 6 && tapped.arpNotes === 5 && tapped.srcNotes >= 1 && untapped.arp === 0 && untapped.src === 0, JSON.stringify({ idle, tapped, untapped }));
   let arp2 = arp1;
   for (let i = 0; i < 4 && arp2 === arp1; i++) { await page.click('[data-testid=arpeggio-new]'); arp2 = await page.textContent('[data-testid=arpeggio-tab]'); }
   check('Practice arpeggios: 4-fret boxes, playback lights tab and neck, new variation changes the line', boxesOk && arpGlow === 1 && arpNeck >= 1 && arp2 !== arp1, `boxes ok ${boxesOk}, glowing ${arpGlow}, neck ${arpNeck}, changed ${arp2 !== arp1}`);

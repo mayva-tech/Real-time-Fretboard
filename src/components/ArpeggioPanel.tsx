@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Pause, Play, Printer, Repeat, Shuffle } from 'lucide-react';
 import { useLive, useSettings, settingsMaxFrets } from '../store/AppStore';
 import { chordsFromTab, generateArpeggios, tabKey, type ArpeggioStyle } from '../practice/ArpeggioGenerator';
+import { CHORD_BY_ID, chordPcs } from '../theory/ChordEngine';
+import { pcName, prefersFlats } from '../theory/NoteUtils';
 import { playingAt, toAsciiTab, toMidiFile, toMusicXml, toPrintableHtml, type TabEvent } from '../guitar/TablatureGenerator';
 import { renderTab } from '../analysis/TabSynth';
 import { encodeWav16 } from '../benchmarks/dataset';
@@ -20,12 +22,14 @@ const mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).
  * Practice arpeggios written from a tab (see practice/ArpeggioGenerator): one bar per
  * chord of the tab, inside a small fret box, with playback, tab and fretboard.
  */
-export function ArpeggioPanel({ tab, tabTempo, name, suspended, onPlay }: {
+export function ArpeggioPanel({ tab, tabTempo, name, suspended, onPlay, onChordPart }: {
   tab: TabEvent[]; tabTempo: number; name: string;
   /** something else on the page is playing: stop */
   suspended: boolean;
   /** called before the exercise plays, to stop the page's own playback */
   onPlay: () => void;
+  /** the part of the tab (s) behind the chord being shown, null when none is */
+  onChordPart: (part: [number, number] | null) => void;
 }) {
   const s = useSettings((x) => x);
   const micOn = useLive((l) => l.listening && l.source !== 'simulation');
@@ -37,6 +41,8 @@ export function ArpeggioPanel({ tab, tabTempo, name, suspended, onPlay }: {
   const [loop, setLoop] = useState(true);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
+  // the chord tapped in the list; while playing, the shown chord follows the music
+  const [selected, setSelected] = useState<number | null>(null);
   const audio = useRef<HTMLAudioElement>(null);
 
   const chords = useMemo(() => chordsFromTab(tab, { tempo: tabTempo, capo: s.capo }), [tab, tabTempo, s.capo]);
@@ -64,6 +70,7 @@ export function ArpeggioPanel({ tab, tabTempo, name, suspended, onPlay }: {
     if (url.current) URL.revokeObjectURL(url.current);
     url.current = URL.createObjectURL(new Blob([encodeWav16(pcm, SR) as Uint8Array<ArrayBuffer>], { type: 'audio/wav' }));
     el.src = url.current;
+    el.currentTime = selected !== null ? bars[selected]?.start ?? 0 : 0;
     await el.play().catch(() => undefined);
   };
   useEffect(() => {
@@ -76,9 +83,22 @@ export function ArpeggioPanel({ tab, tabTempo, name, suspended, onPlay }: {
 
   const glowing = useMemo(() => (playing ? playingAt(events, time) : EMPTY), [playing, events, time]);
   const at = Math.max(0, bars.findIndex((b) => time >= b.start && time < b.end));
-  const bar = bars[at];
+  const picked = selected !== null && selected < bars.length ? selected : null;
+  const shown = playing ? at : picked;
+  const bar = bars[shown ?? 0];
+  const marked = useMemo(() => {
+    const b = shown === null ? undefined : bars[shown];
+    return new Set(b ? events.filter((n) => n.start >= b.start - 1e-6 && n.start < b.end - 1e-6).map((n) => n.id) : []);
+  }, [bars, events, shown]);
+  const from = shown === null ? null : bars[shown].chord.start, to = shown === null ? null : bars[shown].chord.end;
+  useEffect(() => { onChordPart(from === null || to === null ? null : [from, to]); }, [from, to, onChordPart]);
+  useEffect(() => () => onChordPart(null), [onChordPart]);
+  const tapChord = (i: number) => {
+    if (playing) { if (audio.current) audio.current.currentTime = bars[i].start; setSelected(i); } else setSelected(picked === i ? null : i);
+  };
   const patch = useMemo(() => (bar ? { showScale: false, showChord: true, chordRootPc: bar.chord.rootPc, chordTypeId: bar.chord.typeId } : undefined), [bar]);
 
+  const flats = !!key && prefersFlats(key.rootPc, key.mode === 'minor');
   const title = `${name} arpeggios`;
   const ascii = () => toAsciiTab(events, s.tuning, { tempo });
 
@@ -98,18 +118,23 @@ export function ArpeggioPanel({ tab, tabTempo, name, suspended, onPlay }: {
         <label className="flex w-44 items-center gap-2">{tempo} BPM<Slider ariaLabel="Arpeggio tempo" testId="arpeggio-tempo" value={tempo} min={40} max={160} step={5} onChange={setTempo} /></label>
         <Toggle testId="arpeggio-loop" checked={loop} onChange={setLoop} label={<span className="inline-flex items-center gap-1"><Repeat size={12} /> Loop</span>} />
         <DistortionToggle testId="arpeggio-distortion" />
-        {parts > 1 && <Select ariaLabel="Part of the tab" testId="arpeggio-part" className="!w-36 !py-0.5 !text-xs" value={part} onChange={(v) => setPart(Number(v))}
+        {parts > 1 && <Select ariaLabel="Part of the tab" testId="arpeggio-part" className="!w-36 !py-0.5 !text-xs" value={part} onChange={(v) => { setPart(Number(v)); setSelected(null); }}
           options={Array.from({ length: parts }, (_, i) => ({ value: i, label: `Part ${i + 1} (${mmss(chords[i * PART].start)}–${mmss(chords[Math.min(chords.length, (i + 1) * PART) - 1].end)})` }))} />}
       </div>
       {events.length > 0 ? <>
         <div className="mb-2 flex flex-wrap gap-1.5" data-testid="arpeggio-chords">
           {bars.map((b, i) => (
-            <span key={i} data-frets={b.frets.join('-')} className={`rounded-md px-2 py-1 text-xs ring-1 ${playing && i === at ? 'bg-sky-500/30 text-white ring-sky-400/60' : 'bg-ink-900 text-zinc-300 ring-white/10'}`}>
+            <button key={i} type="button" data-frets={b.frets.join('-')} aria-pressed={i === shown} onClick={() => tapChord(i)}
+              title={playing ? 'Jump to this chord' : 'Show the notes of this chord and its part of the tab'}
+              className={`rounded-md px-2.5 py-1.5 text-xs ring-1 ${i === shown ? 'bg-sky-500/30 text-white ring-sky-400/60' : 'bg-ink-900 text-zinc-300 ring-white/10 hover:bg-white/5'}`}>
               <b>{b.chord.symbol}</b> <span className="text-zinc-400">frets {b.frets[0]}–{b.frets[1]}</span>
-            </span>
+            </button>
           ))}
         </div>
-        <TabFretboard tab={events} tempo={tempo} playing={glowing} tabTestId="arpeggio-tab" neckTestId="arpeggio-fretboard" settingsPatch={patch} suggestWindow={bar?.frets ?? null} />
+        <p className="mb-2 h-4 truncate text-xs text-zinc-400" data-testid="arpeggio-chord-notes">
+          {shown === null ? 'Tap a chord to see its notes and its part of the tab.' : <>Notes of {bar.chord.symbol}: <b className="text-zinc-100">{chordPcs(bar.chord.rootPc, CHORD_BY_ID[bar.chord.typeId]).map((pc) => pcName(pc, flats)).join(' – ')}</b></>}
+        </p>
+        <TabFretboard tab={events} tempo={tempo} playing={glowing} marked={marked} tabTestId="arpeggio-tab" neckTestId="arpeggio-fretboard" settingsPatch={patch} suggestWindow={bar?.frets ?? null} />
         <div className="mt-3 flex flex-wrap items-center gap-1 text-xs">
           <Button className="!py-1" onClick={() => download(`${title}.txt`, ascii(), 'text/plain')}><Download size={12} />TXT</Button>
           <Button className="!py-1" onClick={() => download(`${title}.mid`, toMidiFile(events, tempo, s.tuning.length) as Uint8Array<ArrayBuffer>, 'audio/midi')}><Download size={12} />MIDI</Button>
