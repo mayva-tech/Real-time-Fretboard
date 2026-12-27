@@ -218,6 +218,15 @@ Request: a toggle that adds distortion to the played notes, for a blues / metal 
 - Tests: upper harmonics (4–16) vs the lowest three, on an attack window: blues ≥ 1.3× clean, metal ≥ 2× blues; distorted note sustains ≥ 1.5× longer; silence stays silent; clean unchanged. Browser check: the toggle re-renders the tab audio and is remembered.
 - ⚠️ A simple waveshaper + filters, not an amp/cabinet model from measurements; it affects playback only (never analysis, exports or the tab review).
 
+### Practice arpeggios from the tab (user request, 2026-12-27)
+
+Request: melodic arpeggios for practice based on the generated tab, without jumping frets or much finger stretching.
+
+- ✅ `practice/ArpeggioGenerator.ts` (pure): one chord per bar of the tab (the strummed chord, otherwise the triad of the detected key that fits the notes best), then one bar of eighth notes per chord. Hard limits: 4-fret box per chord (5 optional), hand shift ≤ 2 frets between chords, same or next string only, leaps ≤ 9 semitones, comfortable frets per string. Within them it picks the smoothest line that spells each chord and follows a melodic shape.
+- ✅ **Practice arpeggios** panel in Recording Analysis (also for a live tab opened with Edit): play/loop, tempo, new variation, melodic / chord tones only, glowing tab and neck, distortion, TXT/MIDI/MusicXML/print.
+- Tests: the limits are checked on every note for 600 random chord sequences (all chord types, 5 tunings, capo 0–3, both spans); chords, register, repeatability. One browser check.
+- ⚠️ Bars follow the tab's tempo setting (tempo is not detected), so a wrong tempo splits the chords in the wrong places. Chords from single notes are estimates. "Melodic" is a set of rules, not measured with listeners.
+
 ## Phase 4 — Polyphonic chord intelligence ✅ (detector gain not achieved; documented)
 
 All numbers are in BENCHMARKS.md.

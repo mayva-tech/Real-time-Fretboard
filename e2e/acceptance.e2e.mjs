@@ -356,7 +356,7 @@ try {
   await page.click('[data-testid=analysis-listen] button:has-text("Both")');
   await page.click('[data-testid=analysis-play]');
   await page.waitForTimeout(900);
-  const both = await page.$$eval('audio', (els) => els.map((e) => ({ t: e.currentTime, paused: e.paused })));
+  const both = await page.$$eval('audio:not([data-testid=arpeggio-audio])', (els) => els.map((e) => ({ t: e.currentTime, paused: e.paused })));
   await page.click('[data-testid=analysis-play]');
   check('Analysis: the generated tab plays alone and together with the recording', tabT > 0.3 && both.length === 2 && both.every((x) => x.t > 0.3) && Math.abs(both[0].t - both[1].t) < 0.25,
     `tab alone ${tabT.toFixed(2)} s · both ${both.map((x) => x.t.toFixed(2)).join(' / ')} s`);
@@ -381,6 +381,17 @@ try {
   const rev = await page.textContent('[data-testid=tab-review-result]');
   const afterNotes = await page.$$eval('[data-testid=tab-table] tbody tr', (rows) => rows.map((r) => r.children[1].textContent));
   check('Analysis: tab review compares with the recording and keeps the correct notes', /pass/.test(rev) && ['E2', 'A2', 'E4', 'E5', 'A3'].every((n) => afterNotes.includes(n)), `${rev.slice(0, 140)} · ${afterNotes.join(' ')}`);
+  // Practice arpeggios written from the tab: playable box, playback with glowing notes, variations
+  const boxesOk = await page.$$eval('[data-testid=arpeggio-chords] [data-frets]', (els) => els.length > 0 && els.every((e) => { const [a, b] = e.dataset.frets.split('-').map(Number); return b - a <= 3; }));
+  const arp1 = await page.textContent('[data-testid=arpeggio-tab]');
+  await page.click('[data-testid=arpeggio-play]');
+  await page.waitForFunction(() => document.querySelector('[data-testid=arpeggio-audio]')?.currentTime > 0.3, null, { timeout: 8000 });
+  const arpGlow = await page.$$eval('[data-testid=arpeggio-tab] [data-playing]', (els) => els.length);
+  const arpNeck = await page.$$eval('[data-testid=arpeggio-fretboard] [data-testid=live-marker]', (els) => els.length);
+  await page.click('[data-testid=arpeggio-play]');
+  let arp2 = arp1;
+  for (let i = 0; i < 4 && arp2 === arp1; i++) { await page.click('[data-testid=arpeggio-new]'); arp2 = await page.textContent('[data-testid=arpeggio-tab]'); }
+  check('Practice arpeggios: 4-fret boxes, playback lights tab and neck, new variation changes the line', boxesOk && arpGlow === 1 && arpNeck >= 1 && arp2 !== arp1, `boxes ok ${boxesOk}, glowing ${arpGlow}, neck ${arpNeck}, changed ${arp2 !== arp1}`);
   await page.screenshot({ path: join(tmp, 'analysis.png'), fullPage: true });
   await page.click('[data-testid=nav-live]');
 

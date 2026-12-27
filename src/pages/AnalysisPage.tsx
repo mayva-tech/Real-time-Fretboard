@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, FileAudio, Pause, Play, Printer, Redo2, Repeat, ScanSearch, Sparkles, Trash2, Undo2, Wand2 } from 'lucide-react';
 import { FretboardView } from '../components/FretboardView';
+import { ArpeggioPanel } from '../components/ArpeggioPanel';
 import { AsciiTab } from '../components/AsciiTab';
 import { Badge, Button, Panel, Segmented, Select, Slider } from '../components/ui';
 import { analysisStore, canReview, editTab, loadRecording, openLiveTab, redoTab, renderTabAudio, runAnalysis, runHarmony, runTabReview, undoTab, useAnalysis } from '../analysis/analysisStore';
@@ -204,6 +205,8 @@ export function AnalysisPage() {
       )}
 
       {notes.length > 0 && <TabEditor time={time} playing={playing} tabPlaying={playing && listen === 'tab'} onPlayTab={playTab} selected={selected} onSelect={(id) => { setSelected(id); const n = notes.find((x) => x.id === id); if (n && a.url) seek(n.start); }} />}
+
+      {notes.length > 0 && <ArpeggioPanel tab={notes} tabTempo={a.tempo} name={(a.name ?? 'Tab').replace(/\.[^.]+$/, '')} suspended={playing} onPlay={pauseAll} />}
     </div>
   );
 }

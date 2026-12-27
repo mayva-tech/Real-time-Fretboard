@@ -133,7 +133,7 @@ src/
   guitar/   FretboardMapper, FretboardModel (orientation-agnostic markers), PositionEstimator, TuningManager,
             TechniqueDetector, TablatureGenerator
   theory/   NoteUtils, ScaleEngine, ChordEngine, KeyDetector, CircleOfFifths, ImprovisationEngine
-  practice/ Exercises, PracticeDb (IndexedDB), Analytics
+  practice/ Exercises, ArpeggioGenerator (practice arpeggios from a tab), PracticeDb (IndexedDB), Analytics
   analysis/ OfflineAnalyzer (recording analysis)      backing/ backing tracks, chord timeline
   store/    AppStore (settings + live state), LiveController, OverlayBridge + OverlayProtocol, improvStore
   pwa/      service-worker template + registration (install, offline, update prompt)

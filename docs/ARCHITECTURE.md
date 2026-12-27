@@ -39,7 +39,7 @@ MIDI guitars bypass the audio path. `MidiEngine` turns MIDI channels into string
 | `src/theory/` | Notes, scales and patterns, chords, key detection, circle of fifths, `ImprovisationEngine` |
 | `src/backing/` | Backing-track player, chord timeline, experimental chroma chord estimator |
 | `src/analysis/` | `OfflineAnalyzer` (whole-file analysis with the live pipeline), `TabSynth` (tab → plucked-string audio), `TabReview` (tab vs recording corrections) and its store |
-| `src/practice/` | Exercises, `PracticeDb` (IndexedDB), `Analytics` (pure session/history/export functions) |
+| `src/practice/` | Exercises, `ArpeggioGenerator` (chords of a tab → melodic arpeggios inside a small fret box, pure), `PracticeDb` (IndexedDB), `Analytics` (pure session/history/export functions) |
 | `src/store/` | `createStore` (tiny external store), `AppStore` (persisted `settingsStore` + `liveStore`), `LiveController`, `InputStateMachine`, `OverlayBridge` + `OverlayProtocol`, `ViewModes` |
 | `src/video/`, `src/vision/` | Webcam; EXPERIMENTAL camera fretboard tracking (calibration homography, MediaPipe hand tracker, fingertip estimates, fusion) |
 | `src/pwa/` | Service-worker template and registration (install, offline, update prompt) |
