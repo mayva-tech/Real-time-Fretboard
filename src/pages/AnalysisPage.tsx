@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, FileAudio, Pause, Play, Printer, Redo2, Repeat, ScanSearch, Sparkles, Trash2, Undo2, Wand2 } from 'lucide-react';
-import { FretboardView } from '../components/FretboardView';
-import { AsciiTab } from '../components/AsciiTab';
+import { ArpeggioPanel } from '../components/ArpeggioPanel';
+import { TabFretboard } from '../components/TabFretboard';
 import { Badge, Button, Panel, Segmented, Select, Slider } from '../components/ui';
 import { analysisStore, canReview, editTab, loadRecording, openLiveTab, redoTab, renderTabAudio, runAnalysis, runHarmony, runTabReview, undoTab, useAnalysis } from '../analysis/analysisStore';
-import { settingsHandSpan, useSettings, type ActiveNote } from '../store/AppStore';
+import { settingsHandSpan, useSettings } from '../store/AppStore';
 import { tabPlayability } from '../guitar/Playability';
 import { positionsForMidi } from '../guitar/FretboardMapper';
 import { playingAt, toAsciiTab, toJson, toMidiFile, toMusicXml, toPrintableHtml, type TabEvent } from '../guitar/TablatureGenerator';
@@ -37,6 +37,8 @@ export function AnalysisPage() {
   const [loop, setLoop] = useState<[number, number] | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [win, setWin] = useState(10);
+  // the part of the tab behind the chord shown in Practice arpeggios
+  const [chordPart, setChordPart] = useState<[number, number] | null>(null);
   // what to hear: the recording (or the focused guitar), the generated tab played back, or both together
   const [listenSel, setListen] = useState<'recording' | 'focus' | 'tab' | 'both'>('recording');
   const listen = a.url ? listenSel : 'tab';
@@ -124,11 +126,6 @@ export function AnalysisPage() {
   const shownDuration = a.duration || a.tab.reduce((m, n) => Math.max(m, n.start + n.duration), 0);
 
   const notes = a.tab;
-  const sounding = useMemo<ActiveNote[]>(() => notes.filter((n) => n.start <= time && n.start + Math.max(0.08, n.duration) > time).map((n) => ({
-    id: n.id, midi: n.midi, freq: 0, cents: 0, confidence: n.detectionConfidence ?? 1, start: 0, source: 'live' as const,
-    velocity: n.velocity, estimate: { string: n.string, fret: n.fret, probability: n.positionScore ?? 0.5, alternatives: [] },
-  })), [notes, time]);
-
   return (
     <div className="grid gap-4" data-testid="analysis-page">
       <Panel title="Recording analysis" testId="analysis-load" right={a.result && <Badge tone="blue">{a.result.notes.length} notes · analysed at {a.result.speed.toFixed(0)}× real time</Badge>}>
@@ -199,11 +196,9 @@ export function AnalysisPage() {
         </Panel>
       )}
 
-      {notes.length > 0 && (
-        <FretboardView testId="analysis-fretboard" hideLive extraActive={sounding} modeOverride="smart" toolbar={false} />
-      )}
+      {notes.length > 0 && <TabEditor time={time} chordPart={chordPart} tabPlaying={playing && listen === 'tab'} onPlayTab={playTab} selected={selected} onSelect={(id) => { setSelected(id); const n = notes.find((x) => x.id === id); if (n) seek(n.start); }} />}
 
-      {notes.length > 0 && <TabEditor time={time} playing={playing} tabPlaying={playing && listen === 'tab'} onPlayTab={playTab} selected={selected} onSelect={(id) => { setSelected(id); const n = notes.find((x) => x.id === id); if (n && a.url) seek(n.start); }} />}
+      {notes.length > 0 && <ArpeggioPanel tab={notes} tabTempo={a.tempo} name={(a.name ?? 'Tab').replace(/\.[^.]+$/, '')} suspended={playing} onPlay={pauseAll} onChordPart={setChordPart} />}
     </div>
   );
 }
@@ -336,7 +331,7 @@ function ReviewBar() {
   );
 }
 
-function TabEditor({ time, playing, tabPlaying, onPlayTab, selected, onSelect }: { time: number; playing: boolean; tabPlaying: boolean; onPlayTab: () => void; selected: number | null; onSelect: (id: number) => void }) {
+function TabEditor({ time, chordPart, tabPlaying, onPlayTab, selected, onSelect }: { time: number; chordPart: [number, number] | null; tabPlaying: boolean; onPlayTab: () => void; selected: number | null; onSelect: (id: number) => void }) {
   const tab = useAnalysis((x) => x.tab);
   const tempo = useAnalysis((x) => x.tempo);
   const canUndo = useAnalysis((x) => x.canUndo);
@@ -347,7 +342,9 @@ function TabEditor({ time, playing, tabPlaying, onPlayTab, selected, onSelect }:
   const listening = useLive((l) => l.listening);
   const ascii = useMemo(() => toAsciiTab(tab, s.tuning, { tempo }), [tab, s.tuning, tempo]);
   const current = useMemo(() => { let c: TabEvent | null = null; for (const n of tab) if (n.start <= time) c = n; return c; }, [tab, time]);
-  const glowing = useMemo(() => (playing ? playingAt(tab, time) : new Set<number>()), [playing, tab, time]);
+  // also while paused: the note at the playback position (or the one just clicked) stays lit
+  const glowing = useMemo(() => playingAt(tab, time), [tab, time]);
+  const marked = useMemo(() => new Set(chordPart ? tab.filter((n) => n.start >= chordPart[0] - 1e-6 && n.start < chordPart[1] - 1e-6).map((n) => n.id) : []), [tab, chordPart]);
   const list = useRef<HTMLDivElement>(null);
   // autoscroll the note table to the note being played
   useEffect(() => {
@@ -385,7 +382,7 @@ function TabEditor({ time, playing, tabPlaying, onPlayTab, selected, onSelect }:
           <Button className="!py-1" onClick={() => printHtml(toPrintableHtml(ascii, base, `${tab.length} notes · ${tempo} BPM · ${estimated ? 'string/fret positions estimated from audio' : 'positions confirmed or edited'}`))}><Printer size={12} />Print</Button>
         </span>
       </div>
-      <AsciiTab tab={tab} tuning={s.tuning} tempo={tempo} playing={glowing} testId="analysis-tab" className="max-h-56" />
+      <TabFretboard tab={tab} tempo={tempo} playing={glowing} marked={marked} tabTestId="analysis-tab" neckTestId="analysis-fretboard" tabClassName="max-h-56" />
       {play && tab.length > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs" data-testid="tab-playability">
           {play.outOfReach.size === 0 && play.stretches === 0

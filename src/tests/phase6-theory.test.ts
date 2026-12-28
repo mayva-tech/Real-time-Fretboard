@@ -119,3 +119,17 @@ describe('learning mode: pattern drill (§28)', () => {
     expect(advanceSequence(p, ctx)).toBeNull();
   });
 });
+
+describe('scale as a backdrop for a chord (practice arpeggios)', () => {
+  const s = { ...pickModelSettings(DEFAULT_SETTINGS), showScale: true, keyPc: 0, scaleId: 'major', scalePattern: 'full' as const, showChord: true, chordRootPc: 5, chordTypeId: 'maj' };
+  const box = computeMarkers({ s, active: [], suggestWindow: [5, 8], scaleWindow: [5, 8], scaleBackdrop: true });
+  it('shows every scale note of the four frets and nothing outside them', () => {
+    expect(box.every((m) => m.fret >= 5 && m.fret <= 8)).toBe(true);
+    expect(new Set(box.map((m) => m.midi % 12))).toEqual(new Set([0, 2, 4, 5, 7, 9, 11]));
+  });
+  it('only the chord root is red: C is a chord note of F, not a root', () => {
+    expect(new Set(box.filter((m) => m.kind === 'root').map((m) => m.midi % 12))).toEqual(new Set([5]));
+    expect(new Set(box.filter((m) => m.kind === 'chord').map((m) => m.midi % 12))).toEqual(new Set([0, 9]));
+    expect(new Set(box.filter((m) => m.kind === 'scale').map((m) => m.midi % 12))).toEqual(new Set([2, 4, 7, 11]));
+  });
+});

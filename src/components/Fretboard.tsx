@@ -212,6 +212,8 @@ const BoardLayer = memo(function BoardLayer(p: Omit<FretboardProps, 'markers' | 
     return { x: Math.min(x1, x2), y: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) };
   };
   const midV = (geo.boardV0 + geo.boardV1) / 2;
+  // a horizontal and a vertical neck can share a page: their gradients must not share ids
+  const dir = vertical ? '-v' : '-h';
   const inlays: { u: number; v: number }[] = [];
   for (let f = Math.max(1, lo); f <= hi; f++) {
     if (SINGLE_INLAYS.includes(f)) inlays.push({ u: geo.cellU(f), v: midV });
@@ -234,28 +236,28 @@ const BoardLayer = memo(function BoardLayer(p: Omit<FretboardProps, 'markers' | 
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
-        <linearGradient id="fb-wood" x1="0" y1="0" x2={vertical ? '1' : '0'} y2={vertical ? '0' : '1'}>
+        <linearGradient id={`fb-wood${dir}`} x1="0" y1="0" x2={vertical ? '1' : '0'} y2={vertical ? '0' : '1'}>
           <stop offset="0" stopColor={th.b} />
           <stop offset="0.5" stopColor={th.a} />
           <stop offset="1" stopColor={th.b} />
         </linearGradient>
-        <filter id="fb-grain" x="0" y="0" width="100%" height="100%">
+        <filter id={`fb-grain${dir}`} x="0" y="0" width="100%" height="100%">
           <feTurbulence type="fractalNoise" baseFrequency={vertical ? '0.9 0.012' : '0.012 0.9'} numOctaves={3} seed={4} result="n" />
           <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.55 0" result="a" />
           <feComposite in="a" in2="SourceGraphic" operator="in" />
         </filter>
-        <linearGradient id="fb-fret" x1="0" y1="0" x2={vertical ? '0' : '1'} y2={vertical ? '1' : '0'}>
+        <linearGradient id={`fb-fret${dir}`} x1="0" y1="0" x2={vertical ? '0' : '1'} y2={vertical ? '1' : '0'}>
           <stop offset="0" stopColor="#6b6e74" />
           <stop offset="0.45" stopColor="#f4f5f7" />
           <stop offset="0.6" stopColor="#c9ccd1" />
           <stop offset="1" stopColor="#5d6066" />
         </linearGradient>
-        <linearGradient id="fb-string" x1="0" y1="0" x2={vertical ? '1' : '0'} y2={vertical ? '0' : '1'}>
+        <linearGradient id={`fb-string${dir}`} x1="0" y1="0" x2={vertical ? '1' : '0'} y2={vertical ? '0' : '1'}>
           <stop offset="0" stopColor="#7d7f84" />
           <stop offset="0.5" stopColor="#f2f3f5" />
           <stop offset="1" stopColor="#6f7277" />
         </linearGradient>
-        <linearGradient id="fb-wound" x1="0" y1="0" x2={vertical ? '1' : '0'} y2={vertical ? '0' : '1'}>
+        <linearGradient id={`fb-wound${dir}`} x1="0" y1="0" x2={vertical ? '1' : '0'} y2={vertical ? '0' : '1'}>
           <stop offset="0" stopColor="#6e6253" />
           <stop offset="0.5" stopColor="#e7dccb" />
           <stop offset="1" stopColor="#5f5448" />
@@ -277,9 +279,9 @@ const BoardLayer = memo(function BoardLayer(p: Omit<FretboardProps, 'markers' | 
 
       {/* fretboard wood */}
       <g filter="url(#fb-shadow)">
-        <rect {...rectUV(geo.boardU0, geo.boardV0, geo.boardU1, geo.boardV1)} fill={p.transparent ? 'rgba(20,12,9,0.55)' : 'url(#fb-wood)'} rx={2} />
+        <rect {...rectUV(geo.boardU0, geo.boardV0, geo.boardU1, geo.boardV1)} fill={p.transparent ? 'rgba(20,12,9,0.55)' : `url(#fb-wood${dir})`} rx={2} />
         {!p.transparent && th.grain > 0 && (
-          <rect {...rectUV(geo.boardU0, geo.boardV0, geo.boardU1, geo.boardV1)} fill={maple ? '#7a4a1c' : '#000'} filter="url(#fb-grain)" opacity={th.grain} />
+          <rect {...rectUV(geo.boardU0, geo.boardV0, geo.boardU1, geo.boardV1)} fill={maple ? '#7a4a1c' : '#000'} filter={`url(#fb-grain${dir})`} opacity={th.grain} />
         )}
         {/* binding */}
         <line {...line(geo.boardU0, geo.boardV0, geo.boardU1, geo.boardV0)} stroke="#d8d0c0" strokeOpacity={0.35} strokeWidth={2} />
@@ -306,7 +308,7 @@ const BoardLayer = memo(function BoardLayer(p: Omit<FretboardProps, 'markers' | 
       {/* fret wires */}
       {geo.wires.map((w) => {
         const thick = Math.max(3, 4.2 * Math.max(0.7, scaleK));
-        return <rect key={w.fret} {...rectUV(w.u - thick / 2, geo.boardV0, w.u + thick / 2, geo.boardV1)} fill="url(#fb-fret)" rx={1} filter="url(#fb-shadow)" />;
+        return <rect key={w.fret} {...rectUV(w.u - thick / 2, geo.boardV0, w.u + thick / 2, geo.boardV1)} fill={`url(#fb-fret${dir})`} rx={1} filter="url(#fb-shadow)" />;
       })}
 
       {/* capo */}
@@ -322,7 +324,7 @@ const BoardLayer = memo(function BoardLayer(p: Omit<FretboardProps, 'markers' | 
         return (
           <g key={i}>
             <line {...line(u1, v + gauge * 0.6, geo.boardU1, v + gauge * 0.6)} stroke="#000" strokeOpacity={0.45} strokeWidth={gauge} />
-            <line {...line(u1, v, geo.boardU1, v)} stroke={wound ? 'url(#fb-wound)' : 'url(#fb-string)'} strokeWidth={gauge} strokeLinecap="round" />
+            <line {...line(u1, v, geo.boardU1, v)} stroke={wound ? `url(#fb-wound${dir})` : `url(#fb-string${dir})`} strokeWidth={gauge} strokeLinecap="round" />
             {wound && <line {...line(u1, v, geo.boardU1, v)} stroke="#3b3329" strokeOpacity={0.35} strokeWidth={gauge} strokeDasharray="0.9 1.3" />}
           </g>
         );

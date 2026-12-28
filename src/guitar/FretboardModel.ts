@@ -53,6 +53,10 @@ export interface ModelInput {
   modeOverride?: PositionMode;
   /** restrict suggestion markers (targets, chord tones) to these frets — "nearby" suggestions */
   suggestWindow?: [number, number];
+  /** the scale is a backdrop for the chord on top of it: its root looks like the other scale notes, red means the chord's root */
+  scaleBackdrop?: boolean;
+  /** show the scale only in these frets */
+  scaleWindow?: [number, number];
 }
 
 const k = (s: number, f: number) => `${s}:${f}`;
@@ -143,7 +147,8 @@ export function computeMarkers(input: ModelInput): Marker[] {
         const pc = mod12(midi);
         if (!ctx.pcs.has(pc)) continue;
         if (pattern && !pattern.has(k(st, f))) continue;
-        put({ string: st, fret: f, midi, kind: pc === ctx.rootPc ? 'root' : 'scale', label: label(midi, st, f), intensity: 1 });
+        if (input.scaleWindow && (f < input.scaleWindow[0] || f > input.scaleWindow[1])) continue;
+        put({ string: st, fret: f, midi, kind: pc === ctx.rootPc && !input.scaleBackdrop ? 'root' : 'scale', label: label(midi, st, f), intensity: 1 });
       }
     });
   }
@@ -195,7 +200,7 @@ export function computeMarkers(input: ModelInput): Marker[] {
         label: label(n.midi, p.string, p.fret),
         intensity: p.alt ? Math.max(0.25, p.probability) : 1,
         primary: p.primary, estimated: p.estimated,
-        isRoot: mod12(n.midi) === ctx.rootPc && s.showScale,
+        isRoot: input.scaleBackdrop ? s.showChord && mod12(n.midi) === s.chordRootPc : mod12(n.midi) === ctx.rootPc && s.showScale,
         velocity: n.velocity, strength: n.confidence,
         provisional: n.detection?.kind === 'fused' && n.detection.provisional === true,
         confirmed: !p.estimated, bend: n.cents,

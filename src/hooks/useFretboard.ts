@@ -22,6 +22,10 @@ export interface FretboardOverrides {
   heatOverride?: Record<string, number>;
   /** only show suggestion markers (targets, chord tones) within these frets */
   suggestWindow?: [number, number] | null;
+  /** draw the scale as a backdrop: only the chord's root is red */
+  scaleBackdrop?: boolean;
+  /** only show the scale within these frets */
+  scaleWindow?: [number, number] | null;
 }
 
 /** Markers for the main fretboard from the current settings and live notes. */
@@ -44,7 +48,9 @@ export function useFretboardMarkers(o: FretboardOverrides = {}) {
         showHeat: o.showHeat,
         modeOverride: o.modeOverride,
         suggestWindow: o.suggestWindow ?? undefined,
+        scaleBackdrop: o.scaleBackdrop,
+        scaleWindow: o.scaleWindow ?? undefined,
       }),
-    [ms, active, released, now, o.targets, heat, o.showHeat, o.modeOverride, o.extraActive, o.hideLive, o.heatOverride, o.suggestWindow],
+    [ms, active, released, now, o.targets, heat, o.showHeat, o.modeOverride, o.extraActive, o.hideLive, o.heatOverride, o.suggestWindow, o.scaleBackdrop, o.scaleWindow],
   );
 }

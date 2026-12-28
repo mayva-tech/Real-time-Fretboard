@@ -13,10 +13,12 @@ interface Props extends FretboardOverrides {
   toolbar?: boolean;
   compactToolbar?: boolean;
   testId?: string;
+  /** draw the neck this way whatever the setting says */
+  orientation?: 'horizontal' | 'vertical';
 }
 
 /** The main interactive fretboard, wired to settings and live detection. */
-export function FretboardView({ onPositionClick, toolbar = true, compactToolbar, testId = 'fretboard', legend = true, ...o }: Props) {
+export function FretboardView({ onPositionClick, toolbar = true, compactToolbar, testId = 'fretboard', legend = true, orientation, ...o }: Props) {
   const t0 = renderClock();
   const s = useSettings((x) => x);
   const markers = useFretboardMarkers(o);
@@ -31,7 +33,8 @@ export function FretboardView({ onPositionClick, toolbar = true, compactToolbar,
     return () => document.removeEventListener('fullscreenchange', h);
   }, []);
   useRenderTimer(testId, t0);
-  const vertical = s.orientation === 'vertical';
+  const shownOrientation = orientation ?? s.orientation;
+  const vertical = shownOrientation === 'vertical';
   // vertical + automatic focus: keep the board height fixed so a focused range is drawn larger (a real zoom)
   const fitHeight = vertical && s.autoFocus;
   const toggleFull = useCallback(() => {
@@ -52,7 +55,7 @@ export function FretboardView({ onPositionClick, toolbar = true, compactToolbar,
           className="mx-auto"
         >
           <Fretboard
-            orientation={s.orientation}
+            orientation={shownOrientation}
             leftHanded={s.leftHanded}
             tuning={s.tuning}
             capo={s.capo}

@@ -218,6 +218,34 @@ Request: a toggle that adds distortion to the played notes, for a blues / metal 
 - Tests: upper harmonics (4–16) vs the lowest three, on an attack window: blues ≥ 1.3× clean, metal ≥ 2× blues; distorted note sustains ≥ 1.5× longer; silence stays silent; clean unchanged. Browser check: the toggle re-renders the tab audio and is remembered.
 - ⚠️ A simple waveshaper + filters, not an amp/cabinet model from measurements; it affects playback only (never analysis, exports or the tab review).
 
+### Practice arpeggios from the tab (user request, 2026-12-27)
+
+Request: melodic arpeggios for practice based on the generated tab, without jumping frets or much finger stretching.
+
+- ✅ `practice/ArpeggioGenerator.ts` (pure): one chord per bar of the tab (the strummed chord, otherwise the triad of the detected key that fits the notes best), then one bar of eighth notes per chord. Hard limits: 4-fret box per chord (5 optional), hand shift ≤ 2 frets between chords, same or next string only, leaps ≤ 9 semitones, comfortable frets per string. Within them it picks the smoothest line that spells each chord and follows a melodic shape.
+- ✅ **Practice arpeggios** panel in Recording Analysis (also for a live tab opened with Edit): play/loop, tempo, new variation, melodic / chord tones only, glowing tab and neck, distortion, TXT/MIDI/MusicXML/print.
+- Tests: the limits are checked on every note for 600 random chord sequences (all chord types, 5 tunings, capo 0–3, both spans); chords, register, repeatability. One browser check.
+- ⚠️ Bars follow the tab's tempo setting (tempo is not detected), so a wrong tempo splits the chords in the wrong places. Chords from single notes are estimates. "Melodic" is a set of rules, not measured with listeners.
+
+### Tab and fretboard together (user request, 2026-12-27)
+
+Request: show the fretboard and the tab together, with the played notes highlighted on the fretboard.
+
+- ✅ `components/TabFretboard.tsx`: tab with a horizontal neck directly under it, used by the main tab in Recording Analysis (the neck moved there from above the editor), the Fretboard Live tab and Practice arpeggios. One set of note ids drives both. The neck shows only the tab's notes (chord tones too for arpeggios), not the scale from Settings.
+- ✅ Fixed: markers faded in from invisible each time a note was lit or released, so the playing note blinked off the neck. They now start at 60 % and grow.
+- Tests: browser checks watch every frame of playback in all three places (same frets in tab and neck, marker never under 50 % opacity).
+
+### Tappable chords in Practice arpeggios (user request, 2026-12-27)
+
+- ✅ Tapping a chord names its notes, shows them on the neck and shades its part of the exercise and of the tab it came from (`markedColumns` in TablatureGenerator, `marked` in AsciiTab). Tap again to clear. While playing, a tap jumps there and the shading follows the music; Play starts from the tapped chord.
+- ✅ Fixed: a long tab scrolled its box to the wrong place, so the playing note could be out of sight.
+- Tests: column ranges (unit), tap and clear (browser).
+
+### Active scale in Practice arpeggios (user request, 2026-12-28)
+
+- ✅ The neck shows the active scale (the tab's key) as rings only in the five frets around the hand position of the current chord (Leandro: "4fret only", then "4-5fret"; `scaleFrets`). The arpeggios themselves stay within 4 frets, with the chord notes filled, the chord root red and the playing note green. The scale and the chord are named with their notes above the tab, and the colours are explained under the neck.
+- ✅ `computeMarkers`: `scaleWindow` limits the scale to some frets; `scaleBackdrop` keeps red for the chord's root. Open strings are now marked when the hand is in first position.
+
 ## Phase 4 — Polyphonic chord intelligence ✅ (detector gain not achieved; documented)
 
 All numbers are in BENCHMARKS.md.
