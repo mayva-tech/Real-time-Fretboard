@@ -24,7 +24,7 @@ export type LabelMode = 'name' | 'degree' | 'interval' | 'stringFret' | 'frequen
 export type PositionMode = 'exact' | 'allOctaves' | 'range' | 'smart' | 'midi';
 export type FretboardTheme = 'rosewood' | 'ebony' | 'maple' | 'studio' | 'minimal';
 export type ScalePattern = 'full' | `box${1 | 2 | 3 | 4 | 5}` | `nps${1 | 2 | 3 | 4 | 5 | 6 | 7}` | `caged-${'E' | 'D' | 'C' | 'A' | 'G'}`;
-export type Page = 'perform' | 'live' | 'analyze' | 'scales' | 'chords' | 'circle' | 'practice' | 'history' | 'settings';
+export type Page = 'perform' | 'live' | 'analyze' | 'scales' | 'chords' | 'circle' | 'practice' | 'hexatonic' | 'history' | 'settings';
 
 /** Performance-mode view presets (Phase 5, §22) */
 export type ViewMode = 'full' | 'auto-focus' | 'manual-range' | 'chord-shape' | 'scale-practice' | 'improvisation' | 'note-trails';
@@ -90,6 +90,9 @@ export interface Settings {
   tabDistortion: boolean;
   /** amp voicing when distortion is on */
   tabDistortionStyle: 'blues' | 'metal';
+  /** key and scale of the hexatonic arpeggio page (its own, not the app's key) */
+  hexKeyPc: number;
+  hexScaleId: string;
   /** keep generated tab within a playable hand span (open strings exempt) */
   handSpanLimit: boolean;
   /** widest fret stretch allowed between nearby fretted notes */
@@ -229,6 +232,8 @@ export const DEFAULT_SETTINGS: Settings = {
   positionHypotheses: 8,
   tabDistortion: false,
   tabDistortionStyle: 'blues',
+  hexKeyPc: 9,
+  hexScaleId: 'minor-hexatonic',
   handSpanLimit: true,
   handSpanFrets: 4,
   handSpanStrictness: 'normal',

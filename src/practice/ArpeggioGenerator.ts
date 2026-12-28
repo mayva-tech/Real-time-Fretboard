@@ -54,6 +54,10 @@ export interface ArpeggioOptions {
   seed?: number;
   /** key of the tab: supplies the passing notes of the melodic style */
   key?: Pick<KeyEstimate, 'rootPc' | 'mode'> | null;
+  /** pitch classes the passing notes come from, instead of the key's (e.g. a hexatonic scale) */
+  scale?: number[];
+  /** keep the hand here for every chord: lowest fret of the box */
+  position?: number;
 }
 
 export interface ArpeggioExercise {
@@ -151,9 +155,9 @@ function strum(notes: TabEvent[]): { rootPc: number; typeId: string } | null {
   return c ? { rootPc: c.rootPc, typeId: c.type.id } : null;
 }
 
-interface Pos { string: number; fret: number; midi: number }
+export interface Pos { string: number; fret: number; midi: number }
 
-function boxPositions(lo: number, span: number, o: ArpeggioOptions): Pos[] {
+export function boxPositions(lo: number, span: number, o: ArpeggioOptions): Pos[] {
   const capo = o.capo ?? 0;
   const out: Pos[] = [];
   o.tuning.forEach((open, string) => {
@@ -224,7 +228,8 @@ interface BarShape { shape: number; size: number }
 interface Slot { bar: number; beat: boolean; steps: number; allowed: Pos[]; target: number; anchor: number | null }
 
 /** Pitch classes for passing notes, and the preferred (pentatonic) ones among them. */
-function passing(tones: number[], key: ArpeggioOptions['key']): { all: Set<number>; penta: Set<number> } {
+function passing(tones: number[], key: ArpeggioOptions['key'], scale?: number[]): { all: Set<number>; penta: Set<number> } {
+  if (scale) { const all = new Set([...tones, ...scale]); return { all, penta: all }; }
   if (!key) return { all: new Set(tones), penta: new Set(tones) };
   const minor = key.mode === 'minor';
   const outside = tones.filter((t) => !(minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11]).includes(mod12(t - key.rootPc)));
@@ -281,6 +286,7 @@ export function generateArpeggios(chords: ArpeggioChord[], o: ArpeggioOptions): 
   const none: ArpeggioExercise = { events: [], bars: [], tempo: o.tempo ?? 80 };
   if (!chords.length || !o.tuning.length) return none;
   const span = o.span ?? 4;
+  if (o.position !== undefined) return writeLine(chords, chords.map(() => o.position!), span, o) ?? none;
   const los = handPositions(chords, span, o);
   const direct = writeLine(chords, los, span, o);
   if (direct) return direct;
@@ -299,7 +305,7 @@ function writeLine(chords: ArpeggioChord[], los: number[], span: number, o: Arpe
   const melodic = (o.style ?? 'melodic') === 'melodic';
   const boxes = los.map((lo) => boxPositions(lo, span, o));
   const tonesOf = chords.map((c) => chordPcs(c.rootPc, CHORD_BY_ID[c.typeId]));
-  const scales = tonesOf.map((t) => passing(t, melodic ? o.key : null));
+  const scales = tonesOf.map((t) => passing(t, melodic ? o.key : null, melodic ? o.scale : undefined));
   const rnd = mulberry((o.seed ?? 0) + 1);
   // a root the hand cannot get to from its neighbours: end on any chord tone instead
   let endOnRoot = true;

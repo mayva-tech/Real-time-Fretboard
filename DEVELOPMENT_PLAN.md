@@ -246,6 +246,17 @@ Request: show the fretboard and the tab together, with the played notes highligh
 - ✅ The neck shows the active scale (the tab's key) as rings only in the five frets around the hand position of the current chord (Leandro: "4fret only", then "4-5fret"; `scaleFrets`). The arpeggios themselves stay within 4 frets, with the chord notes filled, the chord root red and the playing note green. The scale and the chord are named with their notes above the tab, and the colours are explained under the neck.
 - ✅ `computeMarkers`: `scaleWindow` limits the scale to some frets; `scaleBackdrop` keeps red for the chord's root. Open strings are now marked when the hand is in first position.
 
+### Hexatonic arpeggio practice (user request, 2026-12-28)
+
+Request: a separate hexatonic arpeggio practice mode with tab and fretboard, on the same five-fret idea.
+
+- ✅ New **Hexatonic** page (`pages/HexatonicPage.tsx`, `?page=hexatonic`): key, six-note scale, five-fret position, and three styles (melodic, chord tones only, six-note run). 5 frets by default, 4 optional. Key and scale are remembered and separate from the app's key.
+- ✅ `practice/Hexatonic.ts` (pure): scales with chords made only of their own notes, positions along the low string, the run. Lines come from `generateArpeggios` with the new `scale` and `position` options.
+- ✅ `components/ArpeggioPlayer.tsx`: playback, chords, tab with neck and exports, moved out of ArpeggioPanel and shared by both.
+- ✅ ScaleEngine: minor, major and lydian hexatonic added, so they are in the Scale Explorer too.
+- Tests: every key, scale and position in standard tuning, plus drop D and capo 3 samples, all styles and both spans: only scale notes, one position, no string skips, ends on the key note. Three browser checks.
+- ⚠️ In tunings with wider gaps between strings (drop D) the run can miss a scale note on the low strings, because five frets do not reach it.
+
 ## Phase 4 — Polyphonic chord intelligence ✅ (detector gain not achieved; documented)
 
 All numbers are in BENCHMARKS.md.

@@ -1,16 +1,19 @@
-import { Scale } from 'tonal';
+import { Note, Scale } from 'tonal';
 import { CHROMATIC_DEGREES, KEY_NAMES, mod12, pcName, prefersFlats, tonalIntervalToDegree } from './NoteUtils';
 
 export interface ScaleDef {
   id: string;
   label: string;
   tonal: string | null; // tonal.js scale name
+  /** interval of each note above the root (tonal.js names); absent for a custom scale */
+  intervals?: string[];
   semitones: number[];
   degrees: string[];
   minorish: boolean;
 }
 
-const DEFS: [string, string, string][] = [
+/** id, label, tonal.js name, or the intervals of a scale tonal.js does not have */
+const DEFS: [string, string, string | string[]][] = [
   ['major', 'Major', 'major'],
   ['natural-minor', 'Natural minor', 'aeolian'],
   ['harmonic-minor', 'Harmonic minor', 'harmonic minor'],
@@ -18,6 +21,9 @@ const DEFS: [string, string, string][] = [
   ['major-pentatonic', 'Major pentatonic', 'major pentatonic'],
   ['minor-pentatonic', 'Minor pentatonic', 'minor pentatonic'],
   ['blues', 'Blues', 'blues'],
+  ['minor-hexatonic', 'Minor hexatonic', ['1P', '2M', '3m', '4P', '5P', '7m']],
+  ['major-hexatonic', 'Major hexatonic', ['1P', '2M', '3M', '4P', '5P', '6M']],
+  ['lydian-hexatonic', 'Lydian hexatonic', ['1P', '2M', '3M', '4A', '5P', '6M']],
   ['chromatic', 'Chromatic', 'chromatic'],
   ['ionian', 'Ionian', 'ionian'],
   ['dorian', 'Dorian', 'dorian'],
@@ -37,10 +43,11 @@ const IV_SEMIS: Record<string, number> = {
   '6m': 8, '6M': 9, '6A': 10, '7d': 9, '7m': 10, '7M': 11,
 };
 
-export const SCALES: ScaleDef[] = DEFS.map(([id, label, tonalName]) => {
-  const ivs = Scale.get(`C ${tonalName}`).intervals;
+export const SCALES: ScaleDef[] = DEFS.map(([id, label, source]) => {
+  const tonal = typeof source === 'string' ? source : null;
+  const ivs = typeof source === 'string' ? Scale.get(`C ${source}`).intervals : source;
   const semitones = ivs.map((iv) => IV_SEMIS[iv] ?? 0);
-  return { id, label, tonal: tonalName, semitones, degrees: ivs.map(tonalIntervalToDegree), minorish: semitones.includes(3) && !semitones.includes(4) };
+  return { id, label, tonal, intervals: ivs, semitones, degrees: ivs.map(tonalIntervalToDegree), minorish: semitones.includes(3) && !semitones.includes(4) };
 });
 
 export const SCALE_BY_ID: Record<string, ScaleDef> = Object.fromEntries(SCALES.map((s) => [s.id, s]));
@@ -80,6 +87,7 @@ export function scaleNoteNames(ctx: ScaleContext): string[] {
     const notes = Scale.get(`${KEY_NAMES[ctx.rootPc]} ${ctx.scale.tonal}`).notes;
     if (notes.length) return notes;
   }
+  if (ctx.scale.intervals) return ctx.scale.intervals.map((iv) => Note.transpose(KEY_NAMES[ctx.rootPc], iv));
   return ctx.scale.semitones.map((s) => pcName(ctx.rootPc + s, ctx.flats));
 }
 

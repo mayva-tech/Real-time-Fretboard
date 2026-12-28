@@ -440,6 +440,32 @@ try {
   for (let i = 0; i < 4 && arp2 === arp1; i++) { await page.click('[data-testid=arpeggio-new]'); arp2 = await page.textContent('[data-testid=arpeggio-tab]'); }
   check('Practice arpeggios: 4-fret boxes, playback lights tab and neck, new variation changes the line', boxesOk && arpGlow === 1 && arpNeck >= 1 && arp2 !== arp1, `boxes ok ${boxesOk}, glowing ${arpGlow}, neck ${arpNeck}, changed ${arp2 !== arp1}`);
   await page.screenshot({ path: join(tmp, 'analysis.png'), fullPage: true });
+
+  // Hexatonic page: six-note scale in a five-fret position, tab and neck in step
+  await page.click('[data-testid=nav-hexatonic]');
+  await page.selectOption('[data-testid=hex-key]', { label: 'A' });
+  await page.selectOption('[data-testid=hex-scale-select]', { label: 'Minor hexatonic' });
+  const hexView = () => page.evaluate(() => ({
+    scale: document.querySelector('[data-testid=hex-scale]').textContent,
+    position: Number(document.querySelector('[data-testid=hex-positions] [aria-pressed=true]').dataset.position),
+    frets: [...document.querySelectorAll('[data-testid=hex-tab] [data-tab-note]')].map((e) => parseInt(e.textContent, 10)).filter((f) => !Number.isNaN(f)),
+    tab: document.querySelector('[data-testid=hex-tab]').textContent,
+    markers: document.querySelectorAll('[data-testid=hex-fretboard] .fb-marker').length,
+  }));
+  const inPosition = (v) => v.frets.length > 8 && v.frets.every((f) => f >= v.position && f <= v.position + 4);
+  const hexHome = await hexView();
+  check('Hexatonic: A minor hexatonic opens at frets 5–9 with tab, scale notes and neck', /A minor hexatonic \(A B C D E G\)/.test(hexHome.scale) && hexHome.position === 5 && inPosition(hexHome) && hexHome.markers >= 12 && hexHome.markers <= 24, JSON.stringify({ ...hexHome, tab: undefined }));
+  await page.click('[data-testid=hex-play]');
+  await page.waitForFunction(() => document.querySelector('[data-testid=hex-audio]')?.currentTime > 0.3, null, { timeout: 8000 });
+  const hexSync = await neckFollowsTab('hex-tab', 'hex-fretboard', 1500);
+  check('Hexatonic: the neck lights every note that glows in the tab', followed(hexSync) && hexSync.notes >= 3, JSON.stringify(hexSync));
+  await page.click('[data-testid=hex-play]');
+  await page.click('[data-testid=hex-positions] [data-position="12"]');
+  const hexHigh = await hexView();
+  await page.selectOption('[data-testid=hex-scale-select]', { label: 'Blues' });
+  await page.getByText('Six-note run').click();
+  const hexRun = await hexView();
+  check('Hexatonic: another position, scale and the six-note run rewrite the tab', hexHigh.position === 12 && inPosition(hexHigh) && /A blues \(A C D Eb E G\)/.test(hexRun.scale) && inPosition(hexRun) && hexRun.tab !== hexHigh.tab, `${hexRun.scale} · frets ${hexRun.position}–${hexRun.position + 4}`);
   await page.click('[data-testid=nav-live]');
 
   // Overlay link (Phase 8): heartbeat/status, a second app tab, bye on close clears the notes
@@ -650,7 +676,7 @@ try {
 
   // Phase 11: responsive layouts — no horizontal page overflow on any page at five screen sizes
   const sizes = [[390, 844], [768, 1024], [1024, 768], [1440, 900], [1920, 1080]];
-  const pages = ['perform', 'live', 'analyze', 'scales', 'chords', 'circle', 'practice', 'history', 'settings'];
+  const pages = ['perform', 'live', 'analyze', 'scales', 'chords', 'circle', 'practice', 'hexatonic', 'history', 'settings'];
   const ctxR = await browser.newContext();
   const rp = await ctxR.newPage();
   await rp.goto(URL + '?debug');
@@ -665,7 +691,7 @@ try {
       if (o > 1) overflows.push(`${pg}@${w}: ${o}px`);
     }
   }
-  check('Responsive layouts: 9 pages × 5 screen sizes without horizontal overflow', overflows.length === 0, overflows.length ? overflows.join(', ') : `${sizes.length * pages.length} page/size combinations checked`);
+  check('Responsive layouts: 10 pages × 5 screen sizes without horizontal overflow', overflows.length === 0, overflows.length ? overflows.join(', ') : `${sizes.length * pages.length} page/size combinations checked`);
   await ctxR.close();
 
   // Phase 11: extended operation — 40 s of continuous playing; bounded state and heap
