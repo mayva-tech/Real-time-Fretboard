@@ -7,6 +7,7 @@ import { ScaleExplorer } from './pages/ScaleExplorer';
 import { ChordExplorer } from './pages/ChordExplorer';
 import { CirclePage } from './pages/CirclePage';
 import { PracticeDashboard } from './components/PracticeDashboard';
+import { HexatonicPage } from './pages/HexatonicPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { useLive, liveStore, settingsStore } from './store/AppStore';
@@ -17,7 +18,7 @@ import { pwaStore } from './pwa/registerSW';
 import type { Page } from './store/AppStore';
 
 // app shortcuts (manifest) and links can open a page: ?page=practice
-const PAGES: Page[] = ['perform', 'live', 'analyze', 'scales', 'chords', 'circle', 'practice', 'history', 'settings'];
+const PAGES: Page[] = ['perform', 'live', 'analyze', 'scales', 'chords', 'circle', 'practice', 'hexatonic', 'history', 'settings'];
 const startPage = new URLSearchParams(location.search).get('page') as Page | null;
 if (startPage && PAGES.includes(startPage)) settingsStore.set({ page: startPage });
 
@@ -45,6 +46,7 @@ export default function App() {
         {page === 'chords' && <ChordExplorer />}
         {page === 'circle' && <CirclePage />}
         {page === 'practice' && <PracticeDashboard />}
+        {page === 'hexatonic' && <HexatonicPage />}
         {page === 'history' && <HistoryPage />}
         {page === 'settings' && <SettingsPage />}
       </main>

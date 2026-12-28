@@ -1,4 +1,4 @@
-import { Activity, AudioWaveform, MonitorPlay, BookOpen, CircleDot, Guitar, History, Music2, Settings as SettingsIcon, Target } from 'lucide-react';
+import { Activity, AudioWaveform, MonitorPlay, BookOpen, CircleDot, Guitar, Hexagon, History, Music2, Settings as SettingsIcon, Target } from 'lucide-react';
 import { setSettings, useLive, useSettings, type Page } from '../store/AppStore';
 
 const ITEMS: { id: Page; label: string; icon: React.ComponentType<{ size?: number }> }[] = [
@@ -9,6 +9,7 @@ const ITEMS: { id: Page; label: string; icon: React.ComponentType<{ size?: numbe
   { id: 'chords', label: 'Chord Explorer', icon: Music2 },
   { id: 'circle', label: 'Circle of Fifths', icon: CircleDot },
   { id: 'practice', label: 'Practice', icon: Target },
+  { id: 'hexatonic', label: 'Hexatonic', icon: Hexagon },
   { id: 'history', label: 'Progress & Analytics', icon: History },
   { id: 'settings', label: 'Settings', icon: SettingsIcon },
 ];
