@@ -356,3 +356,19 @@ function writeLine(chords: ArpeggioChord[], los: number[], span: number, o: Arpe
   });
   return { events, tempo, bars: chords.map((chord, i) => ({ chord, frets: [los[i], Math.min(o.fretCount, los[i] + span - 1)], start: i * barLen, end: (i + 1) * barLen })) };
 }
+
+/**
+ * The frets to show the scale in: the hand position widened to five frets, so that no
+ * scale note is missing between two strings. The fifth fret goes on the side that holds
+ * more scale notes (above on a tie). In the first position the open strings belong to it.
+ */
+export function scaleFrets(hand: [number, number], pcs: ReadonlySet<number>, o: Pick<ArpeggioOptions, 'tuning' | 'fretCount' | 'capo'>): [number, number] {
+  const capo = o.capo ?? 0;
+  let [lo, hi] = hand;
+  if (hi - lo + 1 < 5) {
+    const notes = (fret: number) => (fret <= capo || fret > o.fretCount ? -1 : o.tuning.filter((open) => pcs.has(mod12(open + fret))).length);
+    if (notes(lo - 1) > notes(hi + 1)) lo--;
+    else if (hi < o.fretCount) hi++;
+  }
+  return [lo === capo + 1 ? capo : lo, hi];
+}

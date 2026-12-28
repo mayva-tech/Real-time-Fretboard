@@ -13,12 +13,12 @@ const CLEAN: Partial<ModelSettings> = { showScale: false, showChord: false };
  * low string at the bottom like the tab, and shows only the tab's notes unless
  * `settingsPatch` adds chord tones.
  */
-export function TabFretboard({ tab, tempo, playing, marked, tabTestId, neckTestId, tabClassName = '', settingsPatch = CLEAN, suggestWindow = null }: {
+export function TabFretboard({ tab, tempo, playing, marked, tabTestId, neckTestId, tabClassName = '', settingsPatch = CLEAN, suggestWindow = null, scaleBackdrop, scaleWindow }: {
   tab: TabEvent[]; tempo: number; playing: ReadonlySet<number>;
   /** notes whose part of the tab is shaded */
   marked?: ReadonlySet<number>;
   tabTestId: string; neckTestId: string; tabClassName?: string;
-  settingsPatch?: Partial<ModelSettings>; suggestWindow?: [number, number] | null;
+  settingsPatch?: Partial<ModelSettings>; suggestWindow?: [number, number] | null; scaleBackdrop?: boolean; scaleWindow?: [number, number] | null;
 }) {
   const tuning = useSettings((s) => s.tuning);
   const ids = [...playing].join(',');
@@ -33,7 +33,7 @@ export function TabFretboard({ tab, tempo, playing, marked, tabTestId, neckTestI
   return (
     <div className="grid min-w-0 gap-3">
       <AsciiTab tab={tab} tuning={tuning} tempo={tempo} playing={playing} marked={marked} testId={tabTestId} className={tabClassName} />
-      {tab.length > 0 && <FretboardView testId={neckTestId} hideLive orientation="horizontal" extraActive={active} settingsPatch={settingsPatch} suggestWindow={suggestWindow} modeOverride="smart" toolbar={false} legend={false} />}
+      {tab.length > 0 && <FretboardView testId={neckTestId} hideLive orientation="horizontal" extraActive={active} settingsPatch={settingsPatch} suggestWindow={suggestWindow} scaleBackdrop={scaleBackdrop} scaleWindow={scaleWindow} modeOverride="smart" toolbar={false} legend={false} />}
     </div>
   );
 }

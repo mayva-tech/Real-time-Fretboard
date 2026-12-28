@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Pause, Play, Printer, Repeat, Shuffle } from 'lucide-react';
 import { useLive, useSettings, settingsMaxFrets } from '../store/AppStore';
-import { chordsFromTab, generateArpeggios, tabKey, type ArpeggioStyle } from '../practice/ArpeggioGenerator';
+import { chordsFromTab, generateArpeggios, scaleFrets, tabKey, type ArpeggioStyle } from '../practice/ArpeggioGenerator';
 import { CHORD_BY_ID, chordPcs } from '../theory/ChordEngine';
-import { pcName, prefersFlats } from '../theory/NoteUtils';
+import { getScale } from '../theory/ScaleEngine';
+import { mod12, pcName, prefersFlats } from '../theory/NoteUtils';
 import { playingAt, toAsciiTab, toMidiFile, toMusicXml, toPrintableHtml, type TabEvent } from '../guitar/TablatureGenerator';
 import { renderTab } from '../analysis/TabSynth';
 import { encodeWav16 } from '../benchmarks/dataset';
@@ -96,7 +97,18 @@ export function ArpeggioPanel({ tab, tabTempo, name, suspended, onPlay, onChordP
   const tapChord = (i: number) => {
     if (playing) { if (audio.current) audio.current.currentTime = bars[i].start; setSelected(i); } else setSelected(picked === i ? null : i);
   };
-  const patch = useMemo(() => (bar ? { showScale: false, showChord: true, chordRootPc: bar.chord.rootPc, chordTypeId: bar.chord.typeId } : undefined), [bar]);
+  // the scale behind the chord: the key the passing notes come from
+  const scaleId = key?.mode === 'minor' ? 'natural-minor' : 'major';
+  const scaleOn = !!key;
+  const keyPc = key?.rootPc;
+  // the neck shows scale and chord in the five frets around the hand
+  const around = useMemo<[number, number] | null>(() => (bar
+    ? scaleFrets(bar.frets, new Set(keyPc === undefined ? chordPcs(bar.chord.rootPc, CHORD_BY_ID[bar.chord.typeId]) : getScale(scaleId).semitones.map((x) => mod12(keyPc + x))), { tuning: s.tuning, fretCount: s.fretCount, capo: s.capo })
+    : null), [bar, keyPc, scaleId, s.tuning, s.fretCount, s.capo]);
+  const patch = useMemo(() => (bar ? {
+    showScale: scaleOn, showChord: true, chordRootPc: bar.chord.rootPc, chordTypeId: bar.chord.typeId, scalePattern: 'full' as const,
+    ...(keyPc === undefined ? {} : { keyPc, scaleId }),
+  } : undefined), [bar, scaleOn, keyPc, scaleId]);
 
   const flats = !!key && prefersFlats(key.rootPc, key.mode === 'minor');
   const title = `${name} arpeggios`;
@@ -131,10 +143,14 @@ export function ArpeggioPanel({ tab, tabTempo, name, suspended, onPlay, onChordP
             </button>
           ))}
         </div>
-        <p className="mb-2 h-4 truncate text-xs text-zinc-400" data-testid="arpeggio-chord-notes">
-          {shown === null ? 'Tap a chord to see its notes and its part of the tab.' : <>Notes of {bar.chord.symbol}: <b className="text-zinc-100">{chordPcs(bar.chord.rootPc, CHORD_BY_ID[bar.chord.typeId]).map((pc) => pcName(pc, flats)).join(' – ')}</b></>}
-        </p>
-        <TabFretboard tab={events} tempo={tempo} playing={glowing} marked={marked} tabTestId="arpeggio-tab" neckTestId="arpeggio-fretboard" settingsPatch={patch} suggestWindow={bar?.frets ?? null} />
+        <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-zinc-400">
+          <span data-testid="arpeggio-scale">Scale: {key
+            ? <b className="text-zinc-100">{key.name} <span className="font-normal text-zinc-300">({[...getScale(scaleId).semitones].map((x) => pcName(key.rootPc + x, flats)).join(' ')})</span></b>
+            : 'not clear from this tab'}</span>
+          <span data-testid="arpeggio-chord-notes">Chord: <b className="text-zinc-100">{bar.chord.symbol} <span className="font-normal text-zinc-300">({chordPcs(bar.chord.rootPc, CHORD_BY_ID[bar.chord.typeId]).map((pc) => pcName(pc, flats)).join(' ')})</span></b></span>
+        </div>
+        <TabFretboard tab={events} tempo={tempo} playing={glowing} marked={marked} tabTestId="arpeggio-tab" neckTestId="arpeggio-fretboard" settingsPatch={patch} suggestWindow={around} scaleBackdrop scaleWindow={around} />
+        <NeckKey scale={scaleOn} />
         <div className="mt-3 flex flex-wrap items-center gap-1 text-xs">
           <Button className="!py-1" onClick={() => download(`${title}.txt`, ascii(), 'text/plain')}><Download size={12} />TXT</Button>
           <Button className="!py-1" onClick={() => download(`${title}.mid`, toMidiFile(events, tempo, s.tuning.length) as Uint8Array<ArrayBuffer>, 'audio/midi')}><Download size={12} />MIDI</Button>
@@ -147,5 +163,20 @@ export function ArpeggioPanel({ tab, tabTempo, name, suspended, onPlay, onChordP
         </p>
       </> : <p className="text-xs text-zinc-400" data-testid="arpeggio-empty">No playable line was found for these chords in this tuning. Try 5 frets.</p>}
     </Panel>
+  );
+}
+
+/** What the colours on the neck mean here. */
+function NeckKey({ scale }: { scale: boolean }) {
+  const c = useSettings((s) => s.colors);
+  const items: [string, string, boolean][] = [[c.live, 'Playing now', true], [c.root, 'Chord root', true], [c.chord, 'Chord note', true], ...(scale ? [[c.scale, 'Scale note', false] as [string, string, boolean]] : [])];
+  return (
+    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-zinc-400">
+      {items.map(([col, label, fill]) => (
+        <span key={label} className="inline-flex items-center gap-1.5">
+          <span className="inline-block h-3 w-3 rounded-full" style={fill ? { background: col } : { border: `2px solid ${col}` }} />{label}
+        </span>
+      ))}
+    </div>
   );
 }

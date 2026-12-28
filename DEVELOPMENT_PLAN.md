@@ -241,6 +241,11 @@ Request: show the fretboard and the tab together, with the played notes highligh
 - ✅ Fixed: a long tab scrolled its box to the wrong place, so the playing note could be out of sight.
 - Tests: column ranges (unit), tap and clear (browser).
 
+### Active scale in Practice arpeggios (user request, 2026-12-28)
+
+- ✅ The neck shows the active scale (the tab's key) as rings only in the five frets around the hand position of the current chord (Leandro: "4fret only", then "4-5fret"; `scaleFrets`). The arpeggios themselves stay within 4 frets, with the chord notes filled, the chord root red and the playing note green. The scale and the chord are named with their notes above the tab, and the colours are explained under the neck.
+- ✅ `computeMarkers`: `scaleWindow` limits the scale to some frets; `scaleBackdrop` keeps red for the chord's root. Open strings are now marked when the hand is in first position.
+
 ## Phase 4 — Polyphonic chord intelligence ✅ (detector gain not achieved; documented)
 
 All numbers are in BENCHMARKS.md.

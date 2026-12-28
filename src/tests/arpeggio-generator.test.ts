@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chordsFromTab, generateArpeggios, tabKey, MAX_LEAP, MAX_SHIFT, type ArpeggioChord, type ArpeggioExercise, type ArpeggioOptions } from '../practice/ArpeggioGenerator';
+import { chordsFromTab, generateArpeggios, scaleFrets, tabKey, MAX_LEAP, MAX_SHIFT, type ArpeggioChord, type ArpeggioExercise, type ArpeggioOptions } from '../practice/ArpeggioGenerator';
 import { CHORD_BY_ID, chordPcs } from '../theory/ChordEngine';
 import { comfortFrets } from '../guitar/FretboardMapper';
 import type { TabEvent } from '../guitar/TablatureGenerator';
@@ -101,6 +101,20 @@ describe('practice arpeggios from a tab', () => {
       const ex = generateArpeggios(chords, { tuning, capo, span, fretCount: 22, maxFrets: comfortFrets(tuning.length, 22, 17, 19), seed: k, style: rand(2) ? 'melodic' : 'chord-tones', key: rand(4) ? { rootPc: rand(12), mode: rand(2) ? 'major' : 'minor' } : null });
       expect(ex.bars.length, `case ${k}`).toBe(chords.length);
       check(ex, span, capo);
+    }
+  });
+
+  it('the scale is shown in five frets around the hand', () => {
+    const cMajor = new Set([0, 2, 4, 5, 7, 9, 11]), o = { tuning: TUNING, fretCount: 22 };
+    expect(scaleFrets([5, 8], cMajor, o)).toEqual([5, 9]); // fret 9 holds B and E, fret 4 only a B
+    expect(scaleFrets([1, 4], cMajor, o)).toEqual([0, 5]); // first position: open strings too
+    expect(scaleFrets([19, 22], cMajor, o)).toEqual([18, 22]);
+    expect(scaleFrets([5, 9], cMajor, o)).toEqual([5, 9]);
+    // five frets leave no gap between the strings: every scale note from the lowest to the highest is there
+    for (let lo = 1; lo <= 18; lo++) {
+      const [a, b] = scaleFrets([lo, lo + 3], cMajor, o);
+      const shown = new Set(TUNING.flatMap((open) => Array.from({ length: b - a + 1 }, (_, i) => open + a + i)).filter((m) => cMajor.has(m % 12)));
+      for (let m = Math.min(...shown); m <= Math.max(...shown); m++) if (cMajor.has(m % 12)) expect(shown.has(m), `${m} from fret ${a}`).toBe(true);
     }
   });
 

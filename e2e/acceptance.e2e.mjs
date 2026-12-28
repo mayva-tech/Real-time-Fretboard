@@ -428,10 +428,14 @@ try {
   await lastChord.click();
   await page.waitForTimeout(150);
   const tapped = await chordView();
+  const scaleText = await page.textContent('[data-testid=arpeggio-scale]');
+  const [lo, hi] = (await lastChord.getAttribute('data-frets')).split('-').map(Number);
+  const neckNotes = await page.$eval('[data-testid=arpeggio-fretboard]', (n) => ({ markers: n.querySelectorAll('.fb-marker, .fb-live').length }));
+  check('Practice arpeggios: the active scale and chord are named and marked on the neck', /Scale: (.+ (major|minor) \(|not clear)/.test(scaleText) && neckNotes.markers >= 4 && neckNotes.markers <= 6 * (hi - lo + 3), `${scaleText} · ${neckNotes.markers} notes in frets ${lo}–${hi}`);
   await lastChord.click();
   await page.waitForTimeout(150);
   const untapped = await chordView();
-  check('Practice arpeggios: tapping a chord shows its notes and shades its part of both tabs', idle.pressed === 0 && idle.arp === 0 && tapped.pressed === 1 && /Notes of .+ – /.test(tapped.notes) && tapped.arp === 6 && tapped.src >= 6 && tapped.arpNotes === 5 && tapped.srcNotes >= 1 && untapped.arp === 0 && untapped.src === 0, JSON.stringify({ idle, tapped, untapped }));
+  check('Practice arpeggios: tapping a chord shows its notes and shades its part of both tabs', idle.pressed === 0 && idle.arp === 0 && tapped.pressed === 1 && /Chord: .+\(.+ .+\)/.test(tapped.notes) && tapped.arp === 6 && tapped.src >= 6 && tapped.arpNotes === 5 && tapped.srcNotes >= 1 && untapped.arp === 0 && untapped.src === 0, JSON.stringify({ idle, tapped, untapped }));
   let arp2 = arp1;
   for (let i = 0; i < 4 && arp2 === arp1; i++) { await page.click('[data-testid=arpeggio-new]'); arp2 = await page.textContent('[data-testid=arpeggio-tab]'); }
   check('Practice arpeggios: 4-fret boxes, playback lights tab and neck, new variation changes the line', boxesOk && arpGlow === 1 && arpNeck >= 1 && arp2 !== arp1, `boxes ok ${boxesOk}, glowing ${arpGlow}, neck ${arpNeck}, changed ${arp2 !== arp1}`);
