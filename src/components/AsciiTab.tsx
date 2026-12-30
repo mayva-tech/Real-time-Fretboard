@@ -18,10 +18,10 @@ const NONE: ReadonlySet<number> = new Set();
  * shown in glowing yellow and kept in view while the tab plays. The text is the
  * same as the TXT export. The part of the tab holding the notes in `marked` is shaded.
  */
-export function AsciiTab({ tab, tuning, tempo, playing, marked = NONE, testId, className = '' }: {
-  tab: TabEvent[]; tuning: number[]; tempo: number; playing: ReadonlySet<number>; marked?: ReadonlySet<number>; testId?: string; className?: string;
+export function AsciiTab({ tab, tuning, tempo, beatsPerBar = 4, playing, marked = NONE, testId, className = '' }: {
+  tab: TabEvent[]; tuning: number[]; tempo: number; beatsPerBar?: number; playing: ReadonlySet<number>; marked?: ReadonlySet<number>; testId?: string; className?: string;
 }) {
-  const lines = useMemo(() => layoutAsciiTab(tab, tuning, { tempo }), [tab, tuning, tempo]);
+  const lines = useMemo(() => layoutAsciiTab(tab, tuning, { tempo, beatsPerMeasure: beatsPerBar }), [tab, tuning, tempo, beatsPerBar]);
   const bands = useMemo(() => markedColumns(lines, marked), [lines, marked]);
   const box = useRef<HTMLPreElement>(null);
   const key = [...playing].join(',');

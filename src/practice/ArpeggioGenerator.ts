@@ -38,6 +38,8 @@ export interface ArpeggioBar {
   /** time of the bar in the exercise (s) */
   start: number;
   end: number;
+  /** shown instead of the chord, for a part without one */
+  label?: string;
 }
 
 export interface ArpeggioOptions {

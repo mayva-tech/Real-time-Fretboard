@@ -19,15 +19,15 @@ const EMPTY: ReadonlySet<number> = new Set();
 /**
  * An arpeggio exercise to practise: playback, tappable chords, the tab with the neck under
  * it, and exports. The neck shows the scale and the chord only in the five frets around
- * the hand. Used by Practice arpeggios (from a tab) and the Hexatonic page.
+ * the hand. Used by Practice arpeggios (from a tab), the Hexatonic page and Chord Melody.
  */
-export function ArpeggioPlayer({ id, exercise, title, tempo, onTempo, onNew, newDisabled = false, controls, extra, scale, scaleText, spell, suspended = false, onPlay, onChordPart, selectionKey, empty, children }: {
+export function ArpeggioPlayer({ id, exercise, title, tempo, onTempo, onNew, newDisabled = false, controls, extra, scale, scaleText, spell, suspended = false, onPlay, onChordPart, selectionKey, empty, beatsPerBar = 4, ring = false, cursor = null, chordInfo, children }: {
   /** prefix of the test ids */
   id: string;
   exercise: ArpeggioExercise; title: string;
   tempo: number; onTempo: (bpm: number) => void;
-  /** write another melody over the same chords */
-  onNew: () => void; newDisabled?: boolean;
+  /** write another melody over the same chords; without it there is no such button */
+  onNew?: () => void; newDisabled?: boolean;
   controls?: ReactNode; extra?: ReactNode;
   /** the scale behind the chords, null when it is not known */
   scale: { rootPc: number; scaleId: string } | null;
@@ -43,6 +43,13 @@ export function ArpeggioPlayer({ id, exercise, title, tempo, onTempo, onNew, new
   selectionKey?: string | number;
   /** shown when the exercise has no notes */
   empty: string;
+  beatsPerBar?: number;
+  /** chords are held: their notes stay lit while the melody moves on */
+  ring?: boolean;
+  /** the notes to play now, when the exercise waits for the player instead of playing */
+  cursor?: { ids: number[]; time: number } | null;
+  /** more about the chord being shown, next to its name */
+  chordInfo?: (index: number) => ReactNode;
   children?: ReactNode;
 }) {
   const s = useSettings((x) => x);
@@ -85,10 +92,11 @@ export function ArpeggioPlayer({ id, exercise, title, tempo, onTempo, onNew, new
     return () => cancelAnimationFrame(raf);
   }, [playing]);
 
-  const glowing = useMemo(() => (playing ? playingAt(events, time) : EMPTY), [playing, events, time]);
-  const at = Math.max(0, bars.findIndex((b) => time >= b.start && time < b.end));
+  const glowing = useMemo(() => (cursor ? new Set(cursor.ids) : playing ? playingAt(events, time, ring) : EMPTY), [cursor, playing, events, time, ring]);
+  const now = cursor ? cursor.time + 1e-3 : time;
+  const at = Math.max(0, bars.findIndex((b) => now >= b.start && now < b.end));
   const picked = selected !== null && selected < bars.length ? selected : null;
-  const shown = playing ? at : picked;
+  const shown = playing || cursor ? at : picked;
   const bar = bars[shown ?? 0];
   const marked = useMemo(() => {
     const b = shown === null ? undefined : bars[shown];
@@ -111,7 +119,7 @@ export function ArpeggioPlayer({ id, exercise, title, tempo, onTempo, onNew, new
     ...(keyPc === undefined ? {} : { keyPc, scaleId }),
   } : undefined), [bar, scaleOn, keyPc, scaleId]);
 
-  const ascii = () => toAsciiTab(events, s.tuning, { tempo });
+  const ascii = () => toAsciiTab(events, s.tuning, { tempo, beatsPerMeasure: beatsPerBar });
 
   return (
     <>
@@ -119,9 +127,9 @@ export function ArpeggioPlayer({ id, exercise, title, tempo, onTempo, onNew, new
       <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-zinc-400">
         <Button testId={`${id}-play`} variant={playing ? 'default' : 'primary'} className="!py-1" disabled={micOn || !events.length} onClick={() => (playing ? stop() : void play())}
           title={micOn ? 'Stop listening first: the speakers would be heard by the microphone' : 'Play the exercise'}>{playing ? <><Pause size={12} /> Stop</> : <><Play size={12} /> Play</>}</Button>
-        <Button testId={`${id}-new`} className="!py-1" disabled={newDisabled} onClick={onNew} title="Another melody over the same chords"><Shuffle size={12} /> New variation</Button>
+        {onNew && <Button testId={`${id}-new`} className="!py-1" disabled={newDisabled} onClick={onNew} title="Another melody over the same chords"><Shuffle size={12} /> New variation</Button>}
         {controls}
-        <label className="flex w-48 items-center gap-2"><span className="shrink-0">{tempo} BPM</span><Slider ariaLabel="Arpeggio tempo" testId={`${id}-tempo`} value={tempo} min={40} max={160} step={5} onChange={onTempo} /></label>
+        <label className="flex w-48 items-center gap-2"><span className="shrink-0">{tempo} BPM</span><Slider ariaLabel="Exercise tempo" testId={`${id}-tempo`} value={tempo} min={40} max={160} step={5} onChange={onTempo} /></label>
         <Toggle testId={`${id}-loop`} checked={loop} onChange={setLoop} label={<span className="inline-flex items-center gap-1"><Repeat size={12} /> Loop</span>} />
         <DistortionToggle testId={`${id}-distortion`} />
         {extra}
@@ -132,20 +140,21 @@ export function ArpeggioPlayer({ id, exercise, title, tempo, onTempo, onNew, new
             <button key={i} type="button" data-frets={b.frets.join('-')} aria-pressed={i === shown} onClick={() => tapChord(i)}
               title={playing ? 'Jump to this chord' : 'Show the notes of this chord and its part of the tab'}
               className={`rounded-md px-2.5 py-1.5 text-xs ring-1 ${i === shown ? 'bg-sky-500/30 text-white ring-sky-400/60' : 'bg-ink-900 text-zinc-300 ring-white/10 hover:bg-white/5'}`}>
-              <b>{b.chord.symbol}</b> <span className="text-zinc-400">frets {b.frets[0]}–{b.frets[1]}</span>
+              <b>{b.label ?? b.chord.symbol}</b> <span className="text-zinc-400">frets {b.frets[0]}–{b.frets[1]}</span>
             </button>
           ))}
         </div>
         <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-zinc-400">
           <span data-testid={`${id}-scale`}>Scale: {scaleText}</span>
           <span data-testid={`${id}-chord-notes`}>Chord: <b className="text-zinc-100">{bar.chord.symbol} <span className="font-normal text-zinc-300">({chordPcs(bar.chord.rootPc, CHORD_BY_ID[bar.chord.typeId]).map(spell).join(' ')})</span></b></span>
+          {chordInfo?.(shown ?? 0)}
         </div>
-        <TabFretboard tab={events} tempo={tempo} playing={glowing} marked={marked} tabTestId={`${id}-tab`} neckTestId={`${id}-fretboard`} settingsPatch={patch} suggestWindow={around} scaleBackdrop scaleWindow={around} />
-        <NeckKey scale={scaleOn} />
+        <TabFretboard tab={events} tempo={tempo} beatsPerBar={beatsPerBar} playing={glowing} marked={marked} tabTestId={`${id}-tab`} neckTestId={`${id}-fretboard`} settingsPatch={patch} suggestWindow={around} scaleBackdrop scaleWindow={around} />
+        <NeckKey scale={scaleOn} waiting={cursor !== null} />
         <div className="mt-3 flex flex-wrap items-center gap-1 text-xs">
           <Button className="!py-1" onClick={() => download(`${title}.txt`, ascii(), 'text/plain')}><Download size={12} />TXT</Button>
           <Button className="!py-1" onClick={() => download(`${title}.mid`, toMidiFile(events, tempo, s.tuning.length) as Uint8Array<ArrayBuffer>, 'audio/midi')}><Download size={12} />MIDI</Button>
-          <Button className="!py-1" onClick={() => download(`${title}.musicxml`, toMusicXml(events, s.tuning, tempo, title), 'application/vnd.recordare.musicxml+xml')}><Download size={12} />MusicXML</Button>
+          <Button className="!py-1" onClick={() => download(`${title}.musicxml`, toMusicXml(events, s.tuning, tempo, title, beatsPerBar), 'application/vnd.recordare.musicxml+xml')}><Download size={12} />MusicXML</Button>
           <Button className="!py-1" onClick={() => printHtml(toPrintableHtml(ascii(), title, `${bars.map((b) => b.chord.symbol).join(' – ')} · ${tempo} BPM`))}><Printer size={12} />Print</Button>
         </div>
         {children}
@@ -155,9 +164,9 @@ export function ArpeggioPlayer({ id, exercise, title, tempo, onTempo, onNew, new
 }
 
 /** What the colours on the neck mean here. */
-function NeckKey({ scale }: { scale: boolean }) {
+function NeckKey({ scale, waiting }: { scale: boolean; waiting: boolean }) {
   const c = useSettings((s) => s.colors);
-  const items: [string, string, boolean][] = [[c.live, 'Playing now', true], [c.root, 'Chord root', true], [c.chord, 'Chord note', true], ...(scale ? [[c.scale, 'Scale note', false] as [string, string, boolean]] : [])];
+  const items: [string, string, boolean][] = [[c.live, waiting ? 'Play this now' : 'Playing now', true], [c.root, 'Chord root', true], [c.chord, 'Chord note', true], ...(scale ? [[c.scale, 'Scale note', false] as [string, string, boolean]] : [])];
   return (
     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-zinc-400">
       {items.map(([col, label, fill]) => (
