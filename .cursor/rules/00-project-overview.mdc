@@ -25,7 +25,7 @@ Real-time guitar fretboard visualiser. The browser listens to a guitar (mic / US
 - `src/backing/` — BackingController (local backing track, own <audio> element, never connected to the analysis graph), ChordTimeline, ChordEstimator (EXPERIMENTAL).
 - `src/midi/` — MidiEngine (Web MIDI), MidiChannelMapper.
 - `src/store/` — AppStore (persisted `settingsStore` + non-persisted `liveStore`), LiveController (main-thread brain), OverlayBridge (BroadcastChannel + optional WebSocket to `bridge/ws-bridge.mjs`, heartbeat) + OverlayProtocol (sessions, seq, stale detection), improvStore.
-- `src/components/`, `src/pages/`, `src/hooks/`, `src/practice/` (Exercises, ArpeggioGenerator: tab → chords per bar → melodic arpeggio line, hard limits on box, hand shift, string change and leap, shown by components/ArpeggioPanel; Hexatonic: six-note scales in one five-fret position, shown by pages/HexatonicPage; both use components/ArpeggioPlayer, PracticeDb in IndexedDB, Analytics: pure session/history/export functions, measured vs estimated), `src/utils/` (FrequencyUtils, FFT).
+- `src/components/`, `src/pages/`, `src/hooks/`, `src/practice/` (Exercises, ArpeggioGenerator: tab → chords per bar → melodic arpeggio line, hard limits on box, hand shift, string change and leap, shown by components/ArpeggioPanel; Hexatonic: six-note scales in one five-fret position, shown by pages/HexatonicPage; Tunes + ChordMelody: tunes arranged as playable grips with the melody on top, pages/ChordMelodyPage + hooks/useChordMelodyTrainer; all use components/ArpeggioPlayer; PracticeDb in IndexedDB, Analytics: pure session/history/export functions, measured vs estimated), `src/utils/` (FrequencyUtils, FFT).
 
 ## Commands
 - `npm run dev` → http://localhost:5173 (mic needs localhost or HTTPS)

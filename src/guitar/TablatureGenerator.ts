@@ -45,13 +45,16 @@ export interface TabOptions {
 
 const DEFAULT_OPTS: TabOptions = { tempo: 90, subdivision: 4, measuresPerLine: 4, beatsPerMeasure: 4 };
 
-/** Ids of the notes sounding at time t: from their start until they end or the next note starts. */
-export function playingAt(tab: TabEvent[], t: number): Set<number> {
+/**
+ * Ids of the notes sounding at time t: from their start until they end or the next note
+ * starts. With `ring`, a note goes on under later notes until its own end (chords that are held).
+ */
+export function playingAt(tab: TabEvent[], t: number, ring = false): Set<number> {
   const out = new Set<number>();
   const starts = tab.map((n) => n.start).sort((a, b) => a - b);
   for (const n of tab) {
     if (n.start > t) continue;
-    const next = starts.find((x) => x > n.start + 0.02) ?? Infinity;
+    const next = ring ? Infinity : starts.find((x) => x > n.start + 0.02) ?? Infinity;
     const end = Math.max(n.start + 0.12, Math.min(n.start + Math.max(n.duration, 0.15), next));
     if (t < end) out.add(n.id);
   }
@@ -226,7 +229,7 @@ function varLen(v: number): number[] {
 }
 
 // ---------------------------------------------------------------------------
-// MusicXML (Phase 7, §30): one guitar part on a TAB staff, 4/4, durations quantised
+// MusicXML (Phase 7, §30): one guitar part on a TAB staff, 4/4 or `beats`/4, durations quantised
 // to sixteenth notes at the given tempo. Simultaneous onsets become chords. Notes
 // are cut at the barline (no ties) and each chord takes the shortest duration of
 // its notes; a gap becomes a rest. Fine for import into notation editors; not a
@@ -244,10 +247,10 @@ function splitDur(d: number): number[] {
   return out;
 }
 
-export function toMusicXml(events: TabEvent[], tuning: number[], tempo: number, title = 'Fretboard Live transcription'): string {
+export function toMusicXml(events: TabEvent[], tuning: number[], tempo: number, title = 'Fretboard Live transcription', beats = 4): string {
   const div = 4; // divisions per quarter = sixteenths
   const slot = 60 / tempo / div;
-  const measureLen = 16;
+  const measureLen = beats * div;
   const sorted = [...events].sort((a, b) => a.start - b.start);
   // onset slot → notes
   const bySlot = new Map<number, TabEvent[]>();
@@ -279,7 +282,7 @@ export function toMusicXml(events: TabEvent[], tuning: number[], tempo: number, 
   for (let m = 0; m < measures; m++) {
     const body: string[] = [];
     if (m === 0) {
-      body.push(`      <attributes><divisions>${div}</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>TAB</sign><line>5</line></clef><staff-details><staff-lines>${tuning.length}</staff-lines>${tuning.map((t, i) => `<staff-tuning line="${i + 1}"><tuning-step>${STEP[((t % 12) + 12) % 12]}</tuning-step>${ALTER[((t % 12) + 12) % 12] ? `<tuning-alter>1</tuning-alter>` : ''}<tuning-octave>${Math.floor(t / 12) - 1}</tuning-octave></staff-tuning>`).join('')}</staff-details></attributes>`);
+      body.push(`      <attributes><divisions>${div}</divisions><key><fifths>0</fifths></key><time><beats>${beats}</beats><beat-type>4</beat-type></time><clef><sign>TAB</sign><line>5</line></clef><staff-details><staff-lines>${tuning.length}</staff-lines>${tuning.map((t, i) => `<staff-tuning line="${i + 1}"><tuning-step>${STEP[((t % 12) + 12) % 12]}</tuning-step>${ALTER[((t % 12) + 12) % 12] ? `<tuning-alter>1</tuning-alter>` : ''}<tuning-octave>${Math.floor(t / 12) - 1}</tuning-octave></staff-tuning>`).join('')}</staff-details></attributes>`);
       body.push(`      <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${tempo}</per-minute></metronome></direction-type><sound tempo="${tempo}"/></direction>`);
     }
     let pos = m * measureLen;

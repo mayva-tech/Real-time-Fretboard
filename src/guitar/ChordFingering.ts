@@ -76,7 +76,7 @@ export function solveFingering(midisIn: number[], o: FingeringOptions): Fingerin
   const shape: (number | null)[] = Array(strings).fill(null);
   const dfs = (i: number) => {
     if (i === midis.length) {
-      const f = evaluate(shape, o);
+      const f = rateShape(shape, o);
       if (f) found.push(f);
       return;
     }
@@ -98,7 +98,8 @@ export function solveFingering(midisIn: number[], o: FingeringOptions): Fingerin
   return { fingerings: top, ambiguous, bassMidi };
 }
 
-function evaluate(shape: (number | null)[], o: FingeringOptions): Fingering | null {
+/** Playing cost of one shape (fret per string), or null when a hand cannot hold it. */
+export function rateShape(shape: (number | null)[], o: FingeringOptions): Fingering | null {
   const played = shape.map((f, s) => ({ s, f })).filter((x): x is { s: number; f: number } => x.f !== null);
   const fretted = played.filter((x) => x.f > o.capo);
   const frets = fretted.map((x) => x.f);

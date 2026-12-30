@@ -257,6 +257,17 @@ Request: a separate hexatonic arpeggio practice mode with tab and fretboard, on 
 - Tests: every key, scale and position in standard tuning, plus drop D and capo 3 samples, all styles and both spans: only scale notes, one position, no string skips, ends on the key note. Three browser checks.
 - ⚠️ In tunings with wider gaps between strings (drop D) the run can miss a scale note on the low strings, because five frets do not reach it.
 
+### Chord melody practice trainer (user request, 2026-12-30)
+
+Request: "add a chord melody practice trainer feature". The tunes, the three steps and the waiting mode are design choices.
+
+- ✅ New **Chord Melody** page (`pages/ChordMelodyPage.tsx`, `?page=chord-melody`): tune, key, neck area, learning step and four-bar parts. Playback, tab, neck and exports come from `ArpeggioPlayer`; a chord box (`GripDiagram`) shows the shape.
+- ✅ `practice/ChordMelody.ts` (pure): grips of at most 4 fingers in a 4-fret box (open strings exempt), melody always on top, smallest hand moves, chords ring until a melody note needs the string or fingers. `practice/Tunes.ts`: five public-domain tunes and one study written for the app.
+- ✅ "Play it yourself" (`hooks/useChordMelodyTrainer.ts`): each step is passed when its melody note is detected; chord notes are counted, not required. The run is saved with the other practice sessions.
+- ✅ Tab, neck and MusicXML can use three beats per bar.
+- Tests: every tune in every key and both neck areas, in standard tuning, drop D and capo 3 (playable, melody complete and on top); four browser checks, one with simulated plucks through the real detector.
+- ⚠️ Not tried with a real guitar. Single-note detection needs chords rolled; strumming needs Auto or Polyphonic mode, which are experimental.
+
 ## Phase 4 — Polyphonic chord intelligence ✅ (detector gain not achieved; documented)
 
 All numbers are in BENCHMARKS.md.

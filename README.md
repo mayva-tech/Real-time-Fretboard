@@ -94,6 +94,7 @@ npm run lint && npm run typecheck   # what CI runs (.github/workflows/ci.yml) be
 * **Theory assistant** — every note is explained against the current chord (backing track, progression, detected chord, or the key's tonic): degree, chord tone or tension (9, 11, 13…), passing notes, where to resolve, compatible scales. Chord tones and resolution targets appear on the neck near where you are playing. Performance Mode shows a one-line version.
 * **Backing tracks** — open a local audio file; volume, speed (pitch kept), loop and A–B loop; a chord timeline from your progression and tempo, from your own marks, or estimated automatically (**experimental**, major/minor triads only). The current chord lights up on the neck. With a microphone, use headphones.
 * **Hexatonic arpeggios** — a page of its own: pick a key, a six-note scale (minor hexatonic, blues, major hexatonic, lydian hexatonic, whole tone) and a five-fret position; it writes melodic lines, pure chord tones or a six-note run there, with playback, tab and the neck under it.
+* **Chord melody** — play a tune and its chords together on one guitar. Five traditional tunes and a ii–V–I study, in any key and tuning, near the nut or in the middle of the neck. Three steps with one fingering: melody, melody and bass, full chords. Practise four bars at a time with playback, a chord box, tab and neck, or press **Play it yourself**: the app listens and waits for each melody note, counts the chord notes it hears and saves the run in Progress & Analytics.
 * **Theory** — 21 scales + custom, pentatonic boxes, 3-notes-per-string, CAGED regions, relative/parallel keys, chord recognition with inversions/slash chords/alternatives, chord explorer, interactive circle of fifths (diatonic chords, progressions, voice-leading, secondary dominants, borrowed chords), key estimation (Krumhansl–Schmuckler, never from a single note), improvisation assistant that explains *why* a note works.
 * **Technique** — bend amount and class (¼, ½, 1, 1½), vibrato rate/depth/consistency, hammer-on/pull-off/slide estimates (labelled as estimates).
 * **Recording analysis** — open a recording (WAV, MP3, FLAC, M4A… whatever the browser decodes). Waveform, play / slow down / loop a section, offline note and chord analysis with the live detector (~40× real time), piano roll, chord row, a fretboard that follows playback, and an editable tab. Everything stays on the device.
@@ -134,7 +135,7 @@ src/
   guitar/   FretboardMapper, FretboardModel (orientation-agnostic markers), PositionEstimator, TuningManager,
             TechniqueDetector, TablatureGenerator
   theory/   NoteUtils, ScaleEngine, ChordEngine, KeyDetector, CircleOfFifths, ImprovisationEngine
-  practice/ Exercises, ArpeggioGenerator (practice arpeggios from a tab), Hexatonic (six-note scale arpeggios), PracticeDb (IndexedDB), Analytics
+  practice/ Exercises, ArpeggioGenerator (practice arpeggios from a tab), Hexatonic (six-note scale arpeggios), Tunes + ChordMelody (chord melody arranger and listening rules), PracticeDb (IndexedDB), Analytics
   analysis/ OfflineAnalyzer (recording analysis)      backing/ backing tracks, chord timeline
   store/    AppStore (settings + live state), LiveController, OverlayBridge + OverlayProtocol, improvStore
   pwa/      service-worker template + registration (install, offline, update prompt)

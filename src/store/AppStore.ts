@@ -9,6 +9,7 @@ import type { TrackerState } from '../audio/NoteTracker';
 import { NoteTracker } from '../audio/NoteTracker';
 import type { TechniqueState } from '../guitar/TechniqueDetector';
 import type { TabEvent } from '../guitar/TablatureGenerator';
+import type { ChordMelodyLevel, NeckArea } from '../practice/ChordMelody';
 import { STANDARD } from '../guitar/TuningManager';
 import type { InputChannel } from '../audio/AudioEngine';
 import type { ProfileId, TrackerParams } from '../audio/DetectionProfiles';
@@ -24,7 +25,7 @@ export type LabelMode = 'name' | 'degree' | 'interval' | 'stringFret' | 'frequen
 export type PositionMode = 'exact' | 'allOctaves' | 'range' | 'smart' | 'midi';
 export type FretboardTheme = 'rosewood' | 'ebony' | 'maple' | 'studio' | 'minimal';
 export type ScalePattern = 'full' | `box${1 | 2 | 3 | 4 | 5}` | `nps${1 | 2 | 3 | 4 | 5 | 6 | 7}` | `caged-${'E' | 'D' | 'C' | 'A' | 'G'}`;
-export type Page = 'perform' | 'live' | 'analyze' | 'scales' | 'chords' | 'circle' | 'practice' | 'hexatonic' | 'history' | 'settings';
+export type Page = 'perform' | 'live' | 'analyze' | 'scales' | 'chords' | 'circle' | 'practice' | 'hexatonic' | 'chord-melody' | 'history' | 'settings';
 
 /** Performance-mode view presets (Phase 5, §22) */
 export type ViewMode = 'full' | 'auto-focus' | 'manual-range' | 'chord-shape' | 'scale-practice' | 'improvisation' | 'note-trails';
@@ -93,6 +94,10 @@ export interface Settings {
   /** key and scale of the hexatonic arpeggio page (its own, not the app's key) */
   hexKeyPc: number;
   hexScaleId: string;
+  /** chord melody page: tune, learning step and part of the neck */
+  cmTuneId: string;
+  cmLevel: ChordMelodyLevel;
+  cmArea: NeckArea;
   /** keep generated tab within a playable hand span (open strings exempt) */
   handSpanLimit: boolean;
   /** widest fret stretch allowed between nearby fretted notes */
@@ -234,6 +239,9 @@ export const DEFAULT_SETTINGS: Settings = {
   tabDistortionStyle: 'blues',
   hexKeyPc: 9,
   hexScaleId: 'minor-hexatonic',
+  cmTuneId: 'ode-to-joy',
+  cmLevel: 'melody',
+  cmArea: 'low',
   handSpanLimit: true,
   handSpanFrets: 4,
   handSpanStrictness: 'normal',

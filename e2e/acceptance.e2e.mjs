@@ -466,6 +466,59 @@ try {
   await page.getByText('Six-note run').click();
   const hexRun = await hexView();
   check('Hexatonic: another position, scale and the six-note run rewrite the tab', hexHigh.position === 12 && inPosition(hexHigh) && /A blues \(A C D Eb E G\)/.test(hexRun.scale) && inPosition(hexRun) && hexRun.tab !== hexHigh.tab, `${hexRun.scale} · frets ${hexRun.position}–${hexRun.position + 4}`);
+
+  // Chord melody page: three steps, playback, and practice that waits for the melody note
+  await page.click('[data-testid=nav-chord-melody]');
+  await page.selectOption('[data-testid=cm-tune]', { label: 'Amazing Grace' });
+  const cmView = () => page.evaluate(() => ({
+    notes: document.querySelectorAll('[data-testid=cm-tab] [data-tab-note]').length,
+    grip: document.querySelector('[data-testid=cm-grip]')?.dataset.grip,
+    markers: document.querySelectorAll('[data-testid=cm-fretboard] .fb-marker').length,
+  }));
+  const cmLevels = [];
+  for (const level of ['melody', 'bass', 'full']) {
+    await page.click(`[data-testid=cm-level] [data-value=${level}]`);
+    await page.locator('[data-testid=cm-chords] button').nth(1).click();
+    cmLevels.push(await cmView());
+    await page.locator('[data-testid=cm-chords] button').nth(1).click();
+  }
+  const gripSize = (v) => v.grip.split(' ').filter((f) => f !== 'x').length;
+  check('Chord melody: melody, bass and chords are added step by step under one fingering', cmLevels[0].notes < cmLevels[1].notes && cmLevels[1].notes < cmLevels[2].notes && gripSize(cmLevels[0]) === 1 && gripSize(cmLevels[1]) === 2 && gripSize(cmLevels[2]) >= 3 && cmLevels[2].markers >= 4, JSON.stringify(cmLevels));
+  await page.click('[data-testid=cm-play]');
+  await page.waitForFunction(() => document.querySelector('[data-testid=cm-audio]')?.currentTime > 1.8, null, { timeout: 8000 });
+  const cmSync = await neckFollowsTab('cm-tab', 'cm-fretboard', 1500);
+  check('Chord melody: chords ring in tab and neck together while the tune plays', followed(cmSync) && cmSync.notes >= 3, JSON.stringify(cmSync));
+  await page.click('[data-testid=cm-play]');
+  // the real detector hears simulated plucks: a wrong note waits, chord notes count, the melody note moves on
+  await page.evaluate(() => window.fretboardLive.controller.start('simulation'));
+  await page.click('[data-testid=cm-listen]');
+  const cmStep = () => page.evaluate(() => Number(document.querySelector('[data-testid=cm-progress]')?.dataset.step ?? -1));
+  const pluck = async (midi) => { await page.evaluate((m) => window.fretboardLive.controller.tone.pluck(m, { duration: 0.45 }), midi); await page.waitForTimeout(600); };
+  await pluck(62);
+  const cmWrong = await cmStep();
+  const cmTotal = parseInt((await page.textContent('[data-testid=cm-progress]')).split(' of ')[1], 10);
+  // names of the notes asked for → pitches
+  const toMidi = (n) => { const [, l, a, o] = /^([A-G])([#b♯♭]?)(-?\d)$/.exec(n); return 12 * (Number(o) + 1) + { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[l] + (/[#♯]/.test(a) ? 1 : /[b♭]/.test(a) ? -1 : 0); };
+  const cmSeen = [];
+  for (let i = 0; i < cmTotal; i++) {
+    const names = await page.locator('[data-testid=cm-now] > span').allTextContents();
+    cmSeen.push(names.join('+'));
+    for (const n of names) await pluck(toMidi(n));
+    if (await cmStep() === i) await page.click('[data-testid=cm-skip]');
+  }
+  await page.waitForFunction(() => /Saved/.test(document.querySelector('[data-testid=cm-summary]')?.textContent ?? ''), null, { timeout: 4000 }).catch(() => undefined);
+  const cmSummary = await page.textContent('[data-testid=cm-summary]').catch(() => 'no summary');
+  const cmHeard = /Finished: (\d+) of (\d+) melody notes heard, (\d+) of (\d+)/.exec(cmSummary)?.slice(1).map(Number) ?? [0, 1, 0, 1];
+  check('Chord melody: practice waits for the melody note, counts the chord and saves the run', cmWrong === 0 && cmHeard[0] / cmHeard[1] >= 0.8 && cmHeard[2] / cmHeard[3] >= 0.7 && /Saved/.test(cmSummary), `${cmSummary} · ${cmSeen.slice(0, 4).join(', ')}…`);
+  await page.evaluate(() => window.fretboardLive.controller.stop());
+  await page.waitForTimeout(200);
+  // from silence, the page opens the microphone itself and closes it again
+  await page.click('[data-testid=cm-listen]');
+  await page.waitForFunction(() => window.fretboardLive.controller.micActive, null, { timeout: 5000 }).catch(() => undefined);
+  const cmMicOn = await page.evaluate(() => window.fretboardLive.controller.micActive);
+  await page.click('[data-testid=cm-stop]');
+  await page.waitForTimeout(400);
+  check('Chord melody: practice opens the microphone on click and closes it on stop', cmMicOn && !(await page.evaluate(() => window.fretboardLive.controller.micActive)), `on ${cmMicOn}`);
   await page.click('[data-testid=nav-live]');
 
   // Overlay link (Phase 8): heartbeat/status, a second app tab, bye on close clears the notes
@@ -676,7 +729,7 @@ try {
 
   // Phase 11: responsive layouts — no horizontal page overflow on any page at five screen sizes
   const sizes = [[390, 844], [768, 1024], [1024, 768], [1440, 900], [1920, 1080]];
-  const pages = ['perform', 'live', 'analyze', 'scales', 'chords', 'circle', 'practice', 'hexatonic', 'history', 'settings'];
+  const pages = ['perform', 'live', 'analyze', 'scales', 'chords', 'circle', 'practice', 'hexatonic', 'chord-melody', 'history', 'settings'];
   const ctxR = await browser.newContext();
   const rp = await ctxR.newPage();
   await rp.goto(URL + '?debug');
@@ -691,7 +744,7 @@ try {
       if (o > 1) overflows.push(`${pg}@${w}: ${o}px`);
     }
   }
-  check('Responsive layouts: 10 pages × 5 screen sizes without horizontal overflow', overflows.length === 0, overflows.length ? overflows.join(', ') : `${sizes.length * pages.length} page/size combinations checked`);
+  check('Responsive layouts: 11 pages × 5 screen sizes without horizontal overflow', overflows.length === 0, overflows.length ? overflows.join(', ') : `${sizes.length * pages.length} page/size combinations checked`);
   await ctxR.close();
 
   // Phase 11: extended operation — 40 s of continuous playing; bounded state and heap
